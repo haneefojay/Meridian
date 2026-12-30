@@ -66,17 +66,17 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
         </button>
       </div>
 
-      <div className="grid-3">
+      <div className="habit-kpi-grid">
         <div className="kpi-card">
           <div className="kpi-label">Today</div>
           <div className="kpi-value">{doneToday}<small>/{habits.length}</small></div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Longest Active Streak</div>
-          <div className="kpi-value">{bestActive}<small> days</small></div>
+          <div className="kpi-label">Top Streak</div>
+          <div className="kpi-value">{bestActive}<small>d</small></div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">30-Day Consistency</div>
+          <div className="kpi-label">30-Day</div>
           <div className="kpi-value">{avg30}%</div>
         </div>
       </div>

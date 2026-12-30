@@ -298,7 +298,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
                 </div>
               )}
 
-              <div style={{ padding: '22px 26px 8px' }}>
+              <div className="note-title-pad">
                 <input
                   value={active.title}
                   onChange={(e) => onUpdateNote(active.id, { title: e.target.value, updatedAt: Date.now() })}
@@ -315,8 +315,8 @@ export const NotesView: React.FC<NotesViewProps> = ({
               </div>
 
               <div
-                style={{ padding: '8px 26px 24px', flex: 1 }}
-                className={mode === 'split' ? 'split-note-body' : ''}
+                className={`note-body-pad ${mode === 'split' ? 'split-note-body' : ''}`}
+                style={{ flex: 1, minWidth: 0 }}
               >
                 {mode !== 'preview' && (
                   <textarea
@@ -386,7 +386,7 @@ export const NotesView: React.FC<NotesViewProps> = ({
 
               <div
                 className="row-between tabular"
-                style={{ padding: '10px 26px', borderTop: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--fg-muted)' }}
+                style={{ padding: '10px 18px', borderTop: '1px solid var(--border-subtle)', fontSize: 12, color: 'var(--fg-muted)', flexWrap: 'wrap', gap: 6 }}
               >
                 <span>{words} words · {Math.max(1, Math.round(words / 200))} min read</span>
                 <span>Edited {new Date(active.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>

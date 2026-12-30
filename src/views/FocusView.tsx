@@ -85,7 +85,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
 
       <div className="focus-ring-wrap">
         <div className={`focus-aura ${running ? 'active' : ''}`} />
-        <svg width="268" height="268" viewBox="0 0 268 268" style={{ transform: 'rotate(-90deg)', position: 'relative' }}>
+        <svg viewBox="0 0 268 268" style={{ transform: 'rotate(-90deg)', position: 'relative' }}>
           <circle cx="134" cy="134" r={r} fill="none" stroke="var(--surface-muted)" strokeWidth="9" />
           <circle
             cx="134"
@@ -108,14 +108,14 @@ export const FocusView: React.FC<FocusViewProps> = ({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 36,
+            padding: '0 14%',
             textAlign: 'center',
           }}
         >
           <div className="focus-clock">{clock}</div>
           <div
             className="truncate"
-            style={{ marginTop: 10, fontSize: 12.5, color: 'var(--fg-muted)', maxWidth: 180 }}
+            style={{ marginTop: 10, fontSize: 12.5, color: 'var(--fg-muted)', maxWidth: '100%' }}
           >
             {activeTask
               ? activeTask.title
@@ -128,26 +128,25 @@ export const FocusView: React.FC<FocusViewProps> = ({
         </div>
       </div>
 
-      <div className="row" style={{ gap: 12, marginTop: 26 }}>
-        <button type="button" className="btn btn-secondary" style={{ width: 46, height: 46, padding: 0, borderRadius: 14 }} onClick={onReset} aria-label="Reset">
+      <div className="focus-controls">
+        <button type="button" className="btn btn-secondary focus-side-btn" onClick={onReset} aria-label="Reset">
           <RotateCcw size={17} />
         </button>
         <button
           type="button"
-          className="btn btn-primary"
-          style={{ minWidth: 152, height: 48, borderRadius: 14, fontSize: 15 }}
+          className="btn btn-primary focus-main-btn"
           onClick={onToggleRun}
         >
           {running ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
           <span>{running ? 'Pause' : 'Start'}</span>
         </button>
-        <button type="button" className="btn btn-secondary" style={{ height: 46, padding: '0 16px', borderRadius: 14 }} onClick={onComplete}>
+        <button type="button" className="btn btn-secondary focus-done-btn" onClick={onComplete}>
           Done
         </button>
       </div>
 
       {mode === 'focus' && !running && (
-        <div className="row" style={{ gap: 6, marginTop: 18 }}>
+        <div className="row-wrap" style={{ gap: 6, marginTop: 18, justifyContent: 'center' }}>
           {[15, 25, 45, 60].map((m) => (
             <button
               key={m}
@@ -187,7 +186,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
           <h1 className="page-title">Focus Studio</h1>
           <p className="page-sub tabular">{todayMinutes}m of {goal}m daily goal ({goalPct}%)</p>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row-wrap" style={{ gap: 8 }}>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setZen(true)}>
             <Maximize2 size={14} /> Zen Mode
           </button>
@@ -198,9 +197,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
       </div>
 
       <div className="focus-grid">
-        <section className="card" style={{ paddingBottom: 24 }}>
+        <section className="card focus-card">
           {renderTimerCore(false)}
-          <div style={{ maxWidth: 360, margin: '6px auto 0', padding: '18px 20px 0', borderTop: '1px solid var(--border-subtle)' }}>
+          <div className="focus-task-wrap">
             <label className="label">Working on</label>
             <select className="select" value={linkedTaskId || ''} onChange={(e) => onSelectTask(e.target.value || null)}>
               <option value="">No linked task</option>

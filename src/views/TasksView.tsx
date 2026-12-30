@@ -109,13 +109,13 @@ export const TasksView: React.FC<TasksViewProps> = ({
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <select className="select" style={{ width: 'auto' }} value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value as 'all' | TaskPriority)}>
+        <select className="select" style={{ width: 'auto', flex: '1 1 130px', minWidth: 0 }} value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value as 'all' | TaskPriority)}>
           <option value="all">All priorities</option>
           <option value="high">High</option>
           <option value="medium">Medium</option>
           <option value="low">Low</option>
         </select>
-        <select className="select" style={{ width: 'auto' }} value={sortBy} onChange={(e) => setSortBy(e.target.value as 'priority' | 'due' | 'newest')}>
+        <select className="select" style={{ width: 'auto', flex: '1 1 130px', minWidth: 0 }} value={sortBy} onChange={(e) => setSortBy(e.target.value as 'priority' | 'due' | 'newest')}>
           <option value="priority">Sort: Priority</option>
           <option value="due">Sort: Due date</option>
           <option value="newest">Sort: Newest</option>

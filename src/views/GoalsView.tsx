@@ -60,7 +60,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
 
       <section className="card card-pad">
         <h2 className="card-title" style={{ marginBottom: 14 }}>Life Area Balance</h2>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 }}>
           {areaStats.map((s) => {
             const active = areaFilter === s.area;
             return (
@@ -164,7 +164,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
                   )}
                 </div>
 
-                <div className="row-between" style={{ paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
+                <div className="row-between" style={{ paddingTop: 14, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: 8 }}>
                   <span className="tabular" style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
                     {g.targetDate ? `Target ${formatShortDate(g.targetDate)}` : 'Open-ended'}
                   </span>

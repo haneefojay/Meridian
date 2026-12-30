@@ -133,7 +133,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
           <Plus size={18} style={{ color: 'var(--fg-muted)', flexShrink: 0 }} />
           <input
             className="quick-capture-input"
-            placeholder="Capture a task… try  Ship draft #work !high tomorrow"
+            placeholder="Add a task… (#tag !high)"
             value={quickInput}
             onChange={(e) => setQuickInput(e.target.value)}
           />
@@ -422,7 +422,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                 {weekBars.reduce((a, b) => a + b.minutes, 0)}m · 7 days
               </span>
             </div>
-            <svg viewBox="0 0 280 124" style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+            <svg viewBox="0 0 280 124" style={{ width: '100%', height: 'auto', display: 'block', overflow: 'hidden' }}>
               {(() => {
                 const gy = 94 - (focusGoal / maxWeek) * 80;
                 return (

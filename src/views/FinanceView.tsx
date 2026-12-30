@@ -78,25 +78,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       <div className="grid-kpi">
         <div className="kpi-card">
           <div className="kpi-label">Income</div>
-          <div className="kpi-value truncate" style={{ color: 'var(--success)', fontSize: 22 }}>
+          <div className="kpi-value truncate" style={{ color: 'var(--success)', fontSize: 'clamp(16px, 4.6vw, 22px)' }}>
             {formatMoney(summary.income, state.settings.currency)}
           </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Expenses</div>
-          <div className="kpi-value truncate" style={{ fontSize: 22 }}>
+          <div className="kpi-value truncate" style={{ fontSize: 'clamp(16px, 4.6vw, 22px)' }}>
             {formatMoney(summary.expense, state.settings.currency)}
           </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Net Cashflow</div>
-          <div className="kpi-value truncate" style={{ fontSize: 22 }}>
+          <div className="kpi-value truncate" style={{ fontSize: 'clamp(16px, 4.6vw, 22px)' }}>
             {formatMoney(summary.net, state.settings.currency, true)}
           </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">Budget Used</div>
-          <div className="kpi-value">
+          <div className="kpi-value" style={{ fontSize: 'clamp(18px, 4.8vw, 24px)' }}>
             {totalBudget > 0 ? Math.round((summary.expense / totalBudget) * 100) : 0}%
           </div>
         </div>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AppState, RouteId, TaskStatus, ThemePref, ToastItem } from './types';
 import { formatShortDate, toDateKey, uid } from './lib/dates';
+import { TaskSeriesDialog } from './components/TaskSeriesDialog';
+import { startTaskSeries } from './lib/taskRecurrence';
 import { removeRecord, restoreRecord } from './lib/recurrenceActions';
 import { applyTheme } from './lib/storage';
 import type { WorkspaceStore } from './lib/workspaceStore';
@@ -51,12 +53,13 @@ export default function App({ state, store, saveStatus }: {
   });
   // Overlays
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [qcState, setQcState] = useState<{ open: boolean; tab: 'task' | 'note' | 'expense'; status: TaskStatus }>({
+  const [qcState, setQcState] = useState<{ open: boolean; tab: 'task' | 'note' | 'expense'; status: TaskStatus; recurring?: boolean }>({
     open: false,
     tab: 'task',
     status: 'todo',
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [schedule, setSchedule] = useState<{ seriesId?: string } | null>(null);
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(() => state.notes[0]?.id || null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -112,7 +115,7 @@ export default function App({ state, store, saveStatus }: {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (replacing) return;
+      if (replacing || schedule) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement as HTMLElement | null)?.isContentEditable;
 
@@ -140,7 +143,7 @@ export default function App({ state, store, saveStatus }: {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [route, replacing, toggleTimer, settingsOpen, qcState.open, cmdOpen, drawerTaskId]);
+  }, [route, replacing, toggleTimer, settingsOpen, qcState.open, cmdOpen, drawerTaskId, schedule]);
 
   const navigate = (r: RouteId) => {
     setRoute(r);
@@ -212,7 +215,7 @@ export default function App({ state, store, saveStatus }: {
     if (!target) return;
     setDrawerTaskId(null);
     setState((prev) => removeRecord(prev, 'tasks', id));
-    pushToast('Task deleted', {
+    pushToast(target.occurrence && target.status !== 'done' ? 'Occurrence skipped' : 'Task deleted', {
       onUndo: () => setState((prev) => restoreRecord(prev, 'tasks', target)),
     });
   };
@@ -221,6 +224,10 @@ export default function App({ state, store, saveStatus }: {
   const openTasksCount = state.tasks.filter((t) => t.status !== 'done').length;
   const pendingHabitsCount = state.habits.filter((h) => !h.history[today]).length;
   const drawerTask = state.tasks.find((t) => t.id === drawerTaskId) || null;
+  const selectedSeries = schedule?.seriesId && state.recurrenceSeries.find(s => s.id === schedule.seriesId);
+  const scheduleTarget = selectedSeries && selectedSeries.kind === 'task'
+    ? { series: selectedSeries, task: drawerTask ?? undefined }
+    : schedule && drawerTask ? { task: drawerTask } : null;
   const timerModeLabel =
     timerMode === 'short' ? 'Short break' : timerMode === 'long' ? 'Long break' : timerMode === 'stopwatch' ? 'Flow' : 'Focus';
 
@@ -298,7 +305,12 @@ export default function App({ state, store, saveStatus }: {
 
         {route === 'tasks' && (
           <TasksView
-            tasks={state.tasks}
+            state={state}
+            onManage={seriesId => setSchedule({ seriesId })}
+            onRestore={id => {
+              setState(prev => restoreTasks(prev, new Set([id])));
+              pushToast('Restored to completed tasks');
+            }}
             onToggleTask={toggleTask}
             onStarTask={(id) =>
               setState((prev) => ({
@@ -319,7 +331,7 @@ export default function App({ state, store, saveStatus }: {
                 onUndo: () => setState(prev => restoreTasks(prev, ids)),
               });
             }}
-            onOpenNewTask={(st = 'todo') => setQcState({ open: true, tab: 'task', status: st })}
+            onOpenNewTask={(st = 'todo', recurring) => setQcState({ open: true, tab: 'task', status: st, recurring })}
           />
         )}
 
@@ -499,8 +511,17 @@ export default function App({ state, store, saveStatus }: {
         <QuickCaptureModal
           initialTab={qcState.tab}
           defaultStatus={qcState.status}
+          recurring={qcState.recurring}
           onClose={() => setQcState((p) => ({ ...p, open: false }))}
-          onAddTask={(d) => {
+          onAddTask={(d, rule) => {
+            if (rule) {
+              const id = uid('series');
+              setState(prev => startTaskSeries(prev, id, rule, {
+                title: d.title, priority: d.priority, tag: d.tag, notes: '', estimateMin: 30, starred: false, subtasks: [],
+              }, Date.now()));
+              pushToast('Recurring task scheduled');
+              return;
+            }
             setState((prev) => ({
               ...prev,
               tasks: [
@@ -531,7 +552,9 @@ export default function App({ state, store, saveStatus }: {
 
       {drawerTask && (
         <TaskDrawer
+          key={drawerTask.id}
           task={drawerTask}
+          onSchedule={() => setSchedule({ seriesId: drawerTask.occurrence?.seriesId })}
           onClose={() => setDrawerTaskId(null)}
           onUpdate={next => setState(prev => updateTask(prev, next.id, next))}
           onDelete={deleteTask}
@@ -539,6 +562,19 @@ export default function App({ state, store, saveStatus }: {
             timer.link(id);
             setDrawerTaskId(null);
             navigate('focus');
+          }}
+        />
+      )}
+
+      {scheduleTarget && (
+        <TaskSeriesDialog
+          state={state}
+          target={scheduleTarget}
+          onClose={() => setSchedule(null)}
+          onSave={(action, message) => {
+            setState(action);
+            setSchedule(null);
+            pushToast(message);
           }}
         />
       )}

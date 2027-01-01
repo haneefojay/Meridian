@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Check, Play, Plus, Star, Trash2, X } from 'lucide-react';
+import { Check, Play, Plus, Repeat2, Star, Trash2, X } from 'lucide-react';
 import type { Task, TaskPriority, TaskStatus } from '../types';
 import { addDays, toDateKey, uid } from '../lib/dates';
 
 interface TaskDrawerProps {
   task: Task;
   onClose: () => void;
+  onSchedule: () => void;
   onUpdate: (next: Task) => void;
   onDelete: (taskId: string) => void;
   onFocus: (taskId: string) => void;
@@ -14,6 +15,7 @@ interface TaskDrawerProps {
 export const TaskDrawer: React.FC<TaskDrawerProps> = ({
   task,
   onClose,
+  onSchedule,
   onUpdate,
   onDelete,
   onFocus,
@@ -34,7 +36,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
 
   return (
     <div className="backdrop backdrop-drawer" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="drawer-panel" role="dialog" aria-modal="true" aria-label="Task inspector">
+      <div className="drawer-panel task-inspector" role="dialog" aria-modal="true" aria-label="Task inspector">
         <div className="modal-header">
           <div className="row" style={{ gap: 8 }}>
             <button
@@ -66,15 +68,15 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               <Play size={13} fill="currentColor" />
               <span>Focus</span>
             </button>
-            <button
+            {(!task.occurrence || task.status === 'done') && <button
               type="button"
               className="btn-icon"
               onClick={() => onDelete(task.id)}
-              title="Delete task"
+              title={task.occurrence ? 'Delete this occurrence' : 'Delete task'}
               style={{ color: 'var(--danger)' }}
             >
               <Trash2 size={16} />
-            </button>
+            </button>}
             <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
               <X size={18} />
             </button>
@@ -84,6 +86,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
         <div style={{ flex: 1, overflowY: 'auto', padding: 20 }} className="stack-lg">
           <div>
             <input
+              aria-label="Task title"
               value={task.title}
               onChange={(e) => onUpdate({ ...task, title: e.target.value })}
               style={{
@@ -98,6 +101,19 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               }}
             />
           </div>
+
+          {(task.occurrence || task.status !== 'done') && <div className="stack-sm">
+            {task.occurrence && <div className="schedule-hint">
+              Scheduled for {task.occurrence.occurrenceDate}. Edits here affect this task only.
+            </div>}
+            <div className="row-wrap schedule-actions">
+              <button type="button" className="btn btn-secondary" onClick={onSchedule} disabled={!task.occurrence && !task.title.trim()}>
+                <Repeat2 size={15} />{task.occurrence ? 'Manage series' : 'Make recurring'}
+              </button>
+              {task.occurrence && task.status !== 'done' &&
+                <button type="button" className="btn btn-ghost" onClick={() => onDelete(task.id)}>Skip this task</button>}
+            </div>
+          </div>}
 
           <div className="grid-2" style={{ gap: 12 }}>
             <div>
@@ -125,10 +141,10 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
               </select>
             </div>
             <div>
-              <label className="label">Due date</label>
+              <label className="label" htmlFor="inspector-due">Due date</label>
               <input
                 className="input"
-                type="date"
+                type="date" id="inspector-due"
                 value={task.dueDate || ''}
                 onChange={(e) => onUpdate({ ...task, dueDate: e.target.value })}
               />
@@ -187,6 +203,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 <div key={st.id} className="row" style={{ gap: 10 }}>
                   <button
                     type="button"
+                    aria-label={`Toggle ${st.title}`}
                     className={`check-circle sm ${st.done ? 'checked' : ''}`}
                     onClick={() =>
                       onUpdate({
@@ -232,7 +249,7 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 value={newSub}
                 onChange={(e) => setNewSub(e.target.value)}
               />
-              <button type="submit" className="btn btn-secondary">
+              <button type="submit" className="btn btn-secondary" aria-label="Add subtask">
                 <Plus size={15} />
               </button>
             </form>

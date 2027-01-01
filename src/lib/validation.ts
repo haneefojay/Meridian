@@ -8,10 +8,15 @@ const date = z.iso.date();
 const optionalDate = z.union([date, z.literal('')]);
 const timestamp = z.int().min(0).max(8640000000000000);
 const positive = z.number().positive();
-const settings = z.strictObject({
+const previousSettings = z.strictObject({
   name: text, currency: z.enum(['NGN', 'USD', 'EUR', 'GBP', 'GHS', 'KES', 'INR']),
   dailyFocusGoal: positive, focusMinutes: positive, shortBreakMinutes: positive,
   longBreakMinutes: positive, soundEnabled: z.boolean(), theme: z.enum(['system', 'light', 'dark']),
+});
+
+const settings = previousSettings.extend({
+  pomodoroEnabled: z.boolean(), autoStartBreaks: z.boolean(), autoStartFocus: z.boolean(),
+  keepScreenAwake: z.boolean(), timerNotifications: z.boolean(),
 });
 
 function collection<T extends z.ZodType<{ id: string }>>(schema: T) {
@@ -62,7 +67,7 @@ export const legacySchema = z.strictObject({
 });
 
 export const workspaceSchema = z.strictObject({
-  version: z.literal(3), initialized: z.literal(true), settings, ...collections,
+  version: z.literal(4), initialized: z.literal(true), settings, ...collections,
   archivedTasks: collection(task.extend({ status: z.literal('done') })),
 }).refine(state => {
   const active = new Set(state.tasks.map(t => t.id));
@@ -80,10 +85,12 @@ export function validateWorkspace(input: unknown): AppState {
 
 // Runtime lives outside the portable workspace. Restoring a backup never starts a timer.
 export const timerSchema = z.strictObject({
+  completedFocus: z.int().min(0).max(4),
   mode: z.enum(['focus', 'short', 'long', 'stopwatch']),
   durationMs: timestamp, elapsedMs: timestamp, startedAtMs: timestamp.nullable(),
   runId: id.nullable(), taskId: id.nullable(), label: text,
 }).refine(t => {
+  if (t.completedFocus === 4 && t.mode !== 'long') return false;
   if (!t.runId && (t.elapsedMs !== 0 || t.startedAtMs !== null)) return false;
   if (t.mode === 'stopwatch') return t.durationMs === 0;
   return t.durationMs > t.elapsedMs && (t.startedAtMs ?? 0) + t.durationMs - t.elapsedMs <= 8640000000000000;

@@ -5,6 +5,7 @@ import { CURRENCIES, downloadFile, toDateKey } from '../lib/dates';
 import { createSyncCode, parseSyncCode } from '../lib/storage';
 import { createBlankState, createSeedState } from '../lib/seed';
 import { parseBackup } from '../lib/migrations';
+import { TimerOptions } from './TimerOptions';
 import { describeError } from '../lib/workspaceStore';
 
 interface SettingsModalProps {
@@ -31,6 +32,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [theme, setTheme] = useState<ThemePref>(state.settings.theme);
   const [dailyFocusGoal, setDailyFocusGoal] = useState(state.settings.dailyFocusGoal);
   const [focusMinutes, setFocusMinutes] = useState(state.settings.focusMinutes);
+  const [timerSettings, setTimerSettings] = useState(state.settings);
   const [soundEnabled, setSoundEnabled] = useState(state.settings.soundEnabled);
   const [copied, setCopied] = useState(false);
   const [syncInput, setSyncInput] = useState('');
@@ -39,7 +41,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     onUpdateSettings({
-      ...state.settings,
+      ...timerSettings,
       name: name.trim() || 'Friend',
       currency,
       theme,
@@ -162,6 +164,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </div>
             </div>
+
+            <div className="grid-2" style={{ gap: 10 }}>
+              {(['shortBreakMinutes', 'longBreakMinutes'] as const).map(key => (
+                <div key={key}>
+                  <label className="label" htmlFor={key}>{key === 'shortBreakMinutes' ? 'Short' : 'Long'} break (min)</label>
+                  <input id={key} className="input tabular" type="number" min={1} max={180} required
+                    value={timerSettings[key] || ''}
+                    onChange={event => setTimerSettings({ ...timerSettings, [key]: Number(event.target.value) })} />
+                </div>
+              ))}
+            </div>
+
+            <TimerOptions value={timerSettings} onChange={patch => setTimerSettings(prev => ({ ...prev, ...patch }))} />
 
             <label className="row-between" style={{ cursor: 'pointer', padding: '4px 0' }}>
               <span style={{ fontSize: 13.5 }}>Completion chime sound</span>

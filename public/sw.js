@@ -61,3 +61,20 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+self.addEventListener('notificationclick', (event) => {
+  if (!event.notification.tag.startsWith('meridian-timer-')) return;
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = windows.find(item => new URL(item.url).origin === self.location.origin);
+    if (client) {
+      try {
+        await client.focus();
+        client.postMessage({ type: 'meridian:open-focus' });
+        return;
+      } catch { /* The tab may have closed since matchAll. */ }
+    }
+    await self.clients.openWindow('/?view=focus');
+  })());
+});

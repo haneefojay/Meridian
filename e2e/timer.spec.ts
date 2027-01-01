@@ -146,3 +146,101 @@ test('restores an unexpired countdown and reconciles a break without work credit
   await expect(page.getByText('Break complete')).toBeVisible();
   expect((await snapshot(page)).state.focusSessions).toEqual(before.state.focusSessions);
 });
+
+test('mobile Pomodoro completes four intervals, restores a break, and starts a fresh cycle', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openFocus(page);
+  const before = await snapshot(page);
+  await page.getByText('Timer preferences').click();
+  await page.getByLabel('Start next Focus automatically').check();
+  await expect.poll(async () => (await snapshot(page)).state.settings.autoStartFocus).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await button(page, 'Start').click();
+  for (let i = 1; i <= 4; i++) {
+    await expect(page.getByText(`Focus ${i} of 4`)).toBeVisible();
+    await expect(button(page, 'Pause')).toBeVisible();
+    await page.clock.fastForward(25 * minute);
+    const label = i === 4 ? 'Long' : 'Short';
+    await expect(page.getByText(`${label} break · ${i} of 4 complete`)).toBeVisible();
+    await expect.poll(async () => (await snapshot(page)).timer?.completedFocus).toBe(i);
+    if (i === 2) {
+      await page.reload();
+      await expect(page.getByText('Short break · 2 of 4 complete')).toBeVisible();
+    }
+    await expect(page.getByRole('timer')).toHaveText(i === 4 ? '15:00' : '05:00');
+    await page.clock.fastForward((i === 4 ? 15 : 5) * minute - 1000);
+    await expect(page.getByRole('timer')).toHaveText('00:01');
+    await page.clock.runFor(1000);
+  }
+  await expect(page.getByText('Focus 1 of 4')).toBeVisible();
+  await expect(button(page, 'Pause')).toBeVisible();
+  await expect.poll(async () => (await snapshot(page)).timer?.completedFocus).toBe(0);
+  const after = await snapshot(page);
+  expect(after.state.focusSessions).toHaveLength(before.state.focusSessions.length + 4);
+  expect(after.state.tasks[0].focusedMin).toBe(before.state.tasks[0].focusedMin + 100);
+});
+
+test('settings support manual breaks and Skip returns to the next idle Focus', async ({ page }) => {
+  await openFocus(page);
+  await button(page, 'Settings and sync').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Timer preferences').click();
+  await dialog.getByLabel('Start breaks automatically').uncheck();
+  await dialog.getByLabel('Short break (min)').fill('7');
+  await dialog.getByText('Save Preferences').click();
+  await button(page, 'Start').click();
+  await page.clock.fastForward(25 * minute);
+  await expect(page.getByRole('timer')).toHaveText('07:00');
+  await expect(button(page, 'Start')).toBeVisible();
+  await button(page, 'Skip').click();
+  await expect(page.getByText('Focus 2 of 4')).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveText('25:00');
+  await expect(button(page, 'Start')).toBeVisible();
+});
+
+test('hidden deadlines notify once each, release the screen and wait for a fresh Focus', async ({ page, context }) => {
+  await context.grantPermissions(['notifications']);
+  await page.addInitScript(() => {
+    const events: string[] = [];
+    const record = (name: string) => {
+      events.push(name);
+      document.documentElement.dataset.timerEvents = events.join(',');
+    };
+    Object.defineProperty(navigator, 'wakeLock', { value: {
+      request: async () => {
+        record('wake');
+        return Object.assign(new EventTarget(), { release: async () => record('release') });
+      },
+    } });
+    // Exercise the installed service worker path without displaying an OS notification.
+    ServiceWorkerRegistration.prototype.showNotification = async title => record(title);
+    Object.defineProperty(document, 'hidden', { get: () => document.documentElement.dataset.hide === 'yes' });
+    Object.defineProperty(document, 'visibilityState', { get: () => document.hidden ? 'hidden' : 'visible' });
+  });
+  await openFocus(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  const events = () => page.evaluate(() => document.documentElement.dataset.timerEvents);
+  await page.getByText('Timer preferences').click();
+  await page.getByLabel('Keep screen awake').check();
+  await page.getByLabel('Start next Focus automatically').check();
+  await page.getByLabel('Background alerts').check();
+  await button(page, 'Start').click();
+  await expect(page.getByText('Keeping screen awake')).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.dataset.hide = 'yes';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(events).toBe('wake,release');
+  await page.clock.fastForward(25 * minute);
+  await expect.poll(events).toBe('wake,release,Focus complete');
+  await page.clock.fastForward(5 * minute);
+  await expect.poll(events).toBe('wake,release,Focus complete,Break complete');
+  await page.evaluate(() => {
+    document.documentElement.dataset.hide = 'no';
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pageshow'));
+  });
+  await expect(page.getByText('Focus 2 of 4')).toBeVisible();
+  await expect(button(page, 'Start')).toBeVisible();
+  expect(await events()).toBe('wake,release,Focus complete,Break complete');
+});

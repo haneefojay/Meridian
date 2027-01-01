@@ -3,11 +3,13 @@ import { deleteDB } from 'idb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   commitWorkspace, DB_NAME, initializeWorkspace, LEGACY_KEY, MARKER,
-  openWorkspaceDB, RevisionConflict, type WorkspaceDB,
+  openWorkspaceDB, RevisionConflict, type Snapshot, type WorkspaceDB,
 } from '../src/lib/workspaceDb';
 import { WorkspaceStore } from '../src/lib/workspaceStore';
 import { createBlankState, createSeedState } from '../src/lib/seed';
-import { legacyFixture } from './fixtures';
+import { addDays, toDateKey } from '../src/lib/dates';
+import { BATCH_SIZE, createSeries } from '../src/lib/recurrenceActions';
+import { billSource, legacyFixture, previousWorkspace, taskSource } from './fixtures';
 
 let db: WorkspaceDB;
 const values = new Map<string, string>();
@@ -35,7 +37,7 @@ it('retains both original copies, migrates once and preserves the authoritative 
   expect(first.current.state.settings.name).toBe('Ada 名 📝');
   expect(first.original).toBe(raw);
   expect(values.get(LEGACY_KEY)).toBe(raw);
-  expect(values.get(MARKER)).toBe('4');
+  expect(values.get(MARKER)).toBe('5');
   const blank = await commitWorkspace(db, 1, createBlankState(), { replace: true });
   values.set(LEGACY_KEY, 'changed in old tab');
   expect(await initializeWorkspace(db, storage)).toEqual({ current: blank, original: raw });
@@ -57,7 +59,7 @@ it.each(['', '{', 'null', '{"version":42}', '{"version":1,"tasks":false}'])(
 it('never reseeds after a partial loss or unsupported upgrade', async () => {
   values.set(MARKER, '2');
   await expect(initializeWorkspace(db, storage)).rejects.toThrow('missing');
-  const future = { revision: 8, state: { ...createBlankState(), version: 5 as 4 } };
+  const future = { revision: 8, state: { ...createBlankState(), version: 6 as 5 } };
   await db.put('workspace', future, 'current');
   await db.put('migration', null, 'original');
   await expect(initializeWorkspace(db, storage)).rejects.toThrow();
@@ -129,7 +131,7 @@ it('reports storage errors until retry commits the latest changes', async () => 
 
 it('upgrades existing IndexedDB v2 in place and rejects writes from older revisions', async () => {
   const state = createSeedState();
-  await db.put('workspace', { revision: 7, state: { ...state, version: 2 as 4 } }, 'current');
+  await db.put('workspace', { revision: 7, state: { ...previousWorkspace(state), version: 2 } } as unknown as Snapshot, 'current');
   await db.put('migration', 'legacy backup', 'original');
   const first = await initializeWorkspace(db, storage);
   expect(first.current).toMatchObject({ state, revision: 8 });
@@ -209,8 +211,8 @@ it.each([true, false])('preserves a v3 timer during upgrade, running = %s', asyn
     mode: 'focus', durationMs: 1500000, elapsedMs: 45000, startedAtMs: running ? at : null,
     runId: 'old', taskId: 't1', label: 'Previously running',
   };
-  const old = { revision: 3, state: { ...state, version: 3, settings }, timer };
-  await db.put('workspace', old as unknown as import('../src/lib/workspaceDb').Snapshot, 'current');
+  const old = { revision: 3, state: { ...previousWorkspace(state), version: 3, settings }, timer };
+  await db.put('workspace', old as unknown as Snapshot, 'current');
   await db.put('migration', null, 'original');
   const store = await openStore();
   expect(store.read().timer).toEqual({ ...timer, completedFocus: 0 });
@@ -247,4 +249,101 @@ it('updates a waiting break but freezes the running interval and clears progress
   store.update(s => ({ ...s, settings: { ...s.settings, shortBreakMinutes: 6, pomodoroEnabled: false } }));
   await vi.waitFor(() => expect(store.read().status).toBe('saved'));
   expect((await openStore()).read().timer).toMatchObject({ durationMs: 480000, completedFocus: 0 });
+});
+
+it.each([true, false])('migrates v4 without resetting a fourth-cycle break, running = %s', async running => {
+  const state = createSeedState();
+  state.settings.keepScreenAwake = true;
+  const timer = {
+    mode: 'long', durationMs: 900000, elapsedMs: 45000, startedAtMs: running ? at : null,
+    runId: 'break_old', taskId: 't1', label: 'Old break', completedFocus: 4,
+  };
+  const old = { revision: 21, editRevision: 8, state: previousWorkspace(state), timer };
+  await db.put('workspace', old as unknown as Snapshot, 'current');
+  await db.put('migration', null, 'original');
+  const { current } = await initializeWorkspace(db, storage);
+  expect(current).toEqual({ revision: 22, editRevision: 22, state, timer });
+  expect((await initializeWorkspace(db, storage)).current).toEqual(current);
+  await expect(commitWorkspace(db, 21, state)).rejects.toThrow(RevisionConflict);
+});
+
+const dailyRule = { frequency: 'daily', startDate: toDateKey() } as const;
+
+it('generates on creation and replacement and keeps the pre-import backup', async () => {
+  const store = await openStore();
+  store.update(s => ({ ...s, recurrenceSeries: [createSeries('work', dailyRule, taskSource, at)] }));
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  const created = store.read().state;
+  expect(created.tasks.filter(t => t.occurrence)).toHaveLength(1);
+  await store.replace({ ...createBlankState(), recurrenceSeries: [createSeries('bill', dailyRule, billSource, at)] });
+  expect(store.read().state.pendingBills).toHaveLength(1);
+  expect(store.read().state.transactions).toHaveLength(0);
+  expect((await db.get('workspace', 'previous'))?.state).toEqual(created);
+  const snapshot = await db.get('workspace', 'current');
+  store.catchUp();
+  expect(await db.get('workspace', 'current')).toEqual(snapshot);
+});
+
+it('rolls back a failed batch and resumes after reopening without losing history or the timer', async () => {
+  const { current } = await initializeWorkspace(db, storage);
+  const rule = { ...dailyRule, startDate: addDays(toDateKey(), -BATCH_SIZE - 2) };
+  const series = createSeries('income', rule, { ...billSource, kind: 'income', postingMode: 'automatic' }, at);
+  const timer = { ...new WorkspaceStore(db, current, null).read().timer, startedAtMs: at, runId: 'running' };
+  const before = await commitWorkspace(db, current.revision, { ...createBlankState(), recurrenceSeries: [series] }, { timer });
+  const store = await openStore();
+  const put = IDBObjectStore.prototype.put;
+  let writes = 0;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+    if (++writes === 2) throw new DOMException('Disk full', 'QuotaExceededError');
+    return put.call(this, value, key);
+  });
+  store.catchUp();
+  expect(store.read().catchingUp).toBe(true);
+  await vi.waitFor(() => expect(store.read().status).toBe('error'));
+  const checkpoint = await db.get('workspace', 'current');
+  expect(checkpoint?.revision).toBe(before.revision + 1);
+  expect(checkpoint?.state.transactions).toHaveLength(BATCH_SIZE);
+  expect(checkpoint?.state.recurrenceSeries[0].nextDueDate).toBe(addDays(toDateKey(), -2));
+  const next = await openStore();
+  next.catchUp();
+  next.update(s => ({ ...s, settings: { ...s.settings, name: 'During catch-up' } }));
+  await vi.waitFor(() => expect(next.read().status).toBe('saved'));
+  const latest = (await openStore()).read();
+  expect(latest.timer).toEqual(timer);
+  expect(latest.state.settings.name).toBe('During catch-up');
+  expect(latest.state.transactions).toHaveLength(BATCH_SIZE + 3);
+  expect(new Set(latest.state.transactions.map(t => t.date)).size).toBe(BATCH_SIZE + 3);
+  expect(latest.state.recurrenceSeries[0].nextDueDate).toBe(addDays(toDateKey(), 1));
+});
+
+it('arbitrates simultaneous catch-up without duplicate records or a stale clean tab', async () => {
+  const { current } = await initializeWorkspace(db, storage);
+  const before = await commitWorkspace(db, current.revision, {
+    ...createBlankState(), recurrenceSeries: [createSeries('work', dailyRule, taskSource, at), createSeries('bill', dailyRule, billSource, at)],
+  });
+  const [a, b] = await Promise.all([openStore(), openStore()]);
+  a.catchUp();
+  b.catchUp();
+  await vi.waitFor(() => expect([a.read().status, b.read().status]).toEqual(['saved', 'saved']));
+  expect(a.read().state).toEqual(b.read().state);
+  expect(b.read().state.pendingBills).toHaveLength(1);
+  expect(a.read().state.tasks).toHaveLength(1);
+  expect((await db.get('workspace', 'current'))?.revision).toBe(before.revision + 1);
+});
+
+it('preserves a timer completion when another tab wins the catch-up transaction', async () => {
+  const { current } = await initializeWorkspace(db, storage);
+  const timer = { ...new WorkspaceStore(db, current, null).read().timer, startedAtMs: at, runId: 'running' };
+  const state = { ...current.state, recurrenceSeries: [createSeries('work', dailyRule, taskSource, at)] };
+  await commitWorkspace(db, current.revision, state, { timer });
+  const [a, b] = await Promise.all([openStore(), openStore()]);
+  const feedback = vi.fn();
+  a.catchUp();
+  b.dispatchTimer(expire, at + 1500000, feedback);
+  await vi.waitFor(() => expect([a.read().status, b.read().status]).toEqual(['saved', 'saved']));
+  const latest = (await openStore()).read();
+  expect(latest.state.tasks).toHaveLength(state.tasks.length + 1);
+  expect(latest.state.focusSessions).toHaveLength(state.focusSessions.length + 1);
+  expect(latest.state.tasks.find(t => t.id === timer.taskId)?.focusedMin).toBe(state.tasks[0].focusedMin + 25);
+  expect(feedback).toHaveBeenCalledOnce();
 });

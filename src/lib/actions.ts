@@ -11,7 +11,7 @@ export function updateTask(state: AppState, id: string, patch: Partial<Task>): A
     tasks: state.tasks.map(task => {
       if (task.id !== id) return task;
       const { status, completedAt } = setTaskStatus(task, patch.status ?? task.status);
-      return { ...task, ...patch, id, status, completedAt };
+      return { ...task, ...patch, id, status, completedAt, occurrence: task.occurrence };
     }),
   };
 }

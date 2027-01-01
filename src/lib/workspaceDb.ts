@@ -11,7 +11,7 @@ export const DB_NAME = 'meridian';
 
 export interface Snapshot {
   revision: number;
-  // Unchanged for timer-only commits, so clean tabs can follow the same run.
+  // Clean tabs can follow timer and recurrence writes without a reload.
   editRevision?: number;
   timer?: TimerRuntime;
   state: AppState;
@@ -79,23 +79,24 @@ export async function initializeWorkspace(db: WorkspaceDB, storage: Pick<Storage
       }
     }
     if (original === undefined) throw new Error('Missing migration record.');
-    if (snapshot.state?.version !== 4) {
+    const version: number = snapshot.state?.version;
+    if (version !== 5) {
       if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1) {
         throw new Error('Invalid workspace revision.');
       }
       // Fence off older clients and keep any in-flight v3 run at its original deadline.
       const timer = snapshot.timer === undefined ? undefined
-        : timerSchema.parse({ ...snapshot.timer, completedFocus: 0 });
+        : timerSchema.parse(version === 3 ? { ...snapshot.timer, completedFocus: 0 } : snapshot.timer);
       const revision = snapshot.revision + 1;
       snapshot = { revision, editRevision: revision, timer, state: migrateWorkspace(snapshot.state) };
       await workspace.put(snapshot, 'current');
       const copy = await workspace.get('current');
-      if (JSON.stringify(copy) !== JSON.stringify(snapshot)) throw new Error('Could not verify v4 migration.');
+      if (JSON.stringify(copy) !== JSON.stringify(snapshot)) throw new Error('Could not verify v5 migration.');
     }
     const current = checked(snapshot);
     await tx.done;
     // The database is authoritative even if the small loss-detection marker is blocked.
-    try { storage.setItem(MARKER, '4'); } catch { /* Storage can be full or read-only. */ }
+    try { storage.setItem(MARKER, '5'); } catch { /* Storage can be full or read-only. */ }
     return { current, original };
   } catch (error) {
     try { tx.abort(); } catch { /* May already be aborted by IndexedDB. */ }
@@ -105,7 +106,7 @@ export async function initializeWorkspace(db: WorkspaceDB, storage: Pick<Storage
 }
 
 export async function commitWorkspace(db: WorkspaceDB, expected: number, next: AppState,
-  options: { replace?: boolean; timer?: TimerRuntime; timerOnly?: boolean } = {}) {
+  options: { replace?: boolean; timer?: TimerRuntime; automatic?: boolean } = {}) {
   const state = validateWorkspace(next);
   const tx = db.transaction('workspace', 'readwrite');
   try {
@@ -121,7 +122,7 @@ export async function commitWorkspace(db: WorkspaceDB, expected: number, next: A
     const revision = expected + 1;
     const snapshot: Snapshot = {
       revision, state,
-      editRevision: options.timerOnly ? verified.editRevision : revision,
+      editRevision: options.automatic ? verified.editRevision : revision,
       timer: options.replace ? undefined : timerSchema.optional().parse(options.timer ?? verified.timer),
     };
     await tx.store.put(snapshot, 'current');

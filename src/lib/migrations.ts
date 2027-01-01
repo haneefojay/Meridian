@@ -19,9 +19,15 @@ export function migrateWorkspace(input: unknown): AppState {
     if (!('settings' in input) || !input.settings || typeof input.settings !== 'object' || Array.isArray(input.settings)) {
       throw new Error('Missing workspace settings.');
     }
-    return validateWorkspace({ ...input, version: 4, settings: { ...DEFAULT_TIMER_PREFERENCES, ...input.settings } });
+    return migrateWorkspace({ ...input, version: 4, settings: { ...DEFAULT_TIMER_PREFERENCES, ...input.settings } });
   }
-  if (input.version !== 4) throw new Error('Unsupported workspace version. Check for an app update.');
+  if (input.version === 4) {
+    if ('recurrenceSeries' in input || 'recurrenceExclusions' in input || 'pendingBills' in input) {
+      throw new Error('Unexpected recurrence data in an older workspace.');
+    }
+    return validateWorkspace({ ...input, version: 5, recurrenceSeries: [], recurrenceExclusions: [], pendingBills: [] });
+  }
+  if (input.version !== 5) throw new Error('Unsupported workspace version. Check for an app update.');
   return validateWorkspace(input);
 }
 

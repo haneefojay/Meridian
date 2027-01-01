@@ -1,3 +1,4 @@
+import { previousWorkspace } from './fixtures';
 import { describe, expect, it } from 'vitest';
 import { clockDisplay, deadline, idleTimer, transition, type TimerChange, type TimerAction, type TimerMode } from '../src/lib/timer';
 import { createSeedState } from '../src/lib/seed';
@@ -105,7 +106,7 @@ describe('Focus timestamps', () => {
 
   it('keeps v2 history unchanged without synthesizing timestamps', () => {
     const state = createSeedState();
-    expect(migrateWorkspace({ ...state, version: 2 })).toEqual(state);
+    expect(migrateWorkspace({ ...previousWorkspace(state), version: 2 })).toEqual(state);
   });
 });
 

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Flame, Play, Plus, Star } from 'lucide-react';
+import { ArrowRight, Check, Flame, Play, Plus, Repeat2, Star } from 'lucide-react';
 import type { AppState, RouteId, Task } from '../types';
 import { MOOD_LEVELS, addDays, formatDayShort, formatMoney, formatShortDate, timeGreeting, toDateKey, toMonthKey } from '../lib/dates';
 import { computeStreak, getFocusMinutes, getMonthFinance, parseQuickTaskInput } from '../lib/metrics';
@@ -273,6 +273,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       >
                         {t.title}
                       </button>
+                      {t.occurrence && <Repeat2 size={14} aria-label="Recurring" className="repeat-mark" />}
                       <Star size={14} fill="var(--warning)" color="var(--warning)" style={{ flexShrink: 0 }} />
                     </div>
                   ))}
@@ -322,7 +323,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                       style={{ flex: 1, textAlign: 'left' }}
                     >
                       <div className="truncate" style={{ fontSize: 14, fontWeight: 500 }}>{t.title}</div>
-                      <div className="row" style={{ gap: 7, fontSize: 12, color: 'var(--fg-muted)', marginTop: 2 }}>
+                      <div className="row-wrap" style={{ gap: 7, fontSize: 12, color: 'var(--fg-muted)', marginTop: 2 }}>
                         <span
                           style={{
                             width: 6,
@@ -332,6 +333,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
                               t.priority === 'high' ? 'var(--danger)' : t.priority === 'low' ? 'var(--fg-muted)' : 'var(--warning)',
                           }}
                         />
+                        {t.occurrence && <span className="repeat-mark"><Repeat2 size={13} />Recurring</span>}
                         <span>{t.tag}</span>
                         {t.dueDate && <span className="tabular">· {formatShortDate(t.dueDate)}</span>}
                       </div>

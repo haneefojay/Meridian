@@ -9,7 +9,7 @@ A calm, offline-first Progressive Web App for daily planning, tasks, habits, dee
 - **Local-first & Zero-Infra Sync**: transactional IndexedDB persistence, JSON export/import, and compact `MRD1:` **Sync Code** copy/paste to move data between devices
 - **7 focused modules**:
   1. **Today** — Editorial greeting, daily momentum ring, NLP quick capture (`#tag`, `!high`, `tomorrow`), mood/intention, top priorities, daily rituals, and 7-day focus rhythm
-  2. **Tasks** — List & drag-and-drop Kanban board, filters, sorting, subtasks drawer, and undo on delete
+  2. **Tasks** — List and Kanban board, recurring schedules, searchable archive, subtasks, filters, sorting and undo on delete
   3. **Habits** — 7-day tactile check-off matrix, streaks, best streaks, 30-day rate, and 12-week consistency heatmap
   4. **Focus Studio** — Breathing SVG timer, Zen fullscreen mode, Flow stopwatch, offline Web Audio ambient soundscapes (`Soft Rain`, `Brown Noise`, `Warm Hum`), and task linkage
   5. **Notes** — Markdown studio (`Edit` / `Preview` / `Split`), formatting bar, clickable checklists in preview, daily journal shortcut, and `.md` export
@@ -50,9 +50,17 @@ Open **Timer preferences** in Focus Studio or Settings. Focus Studio saves switc
 - **Background alerts** requires notification permission. Enable it on HTTPS or localhost. On supported iPhones and iPads, use the installed Home Screen app. Notifications omit task names. Selecting one opens Focus Studio.
 - A service worker can display alerts when Meridian is executing. It cannot guarantee a scheduled alarm if the operating system suspends or closes the app. Timer state and cycle progress stay on this browser and are excluded from backups.
 
+## Recurring tasks
+
+- In **Quick Capture → Task**, select **Repeat**, choose a start date and optionally set an inclusive end date. Review the scheduled dates before saving. A past start prompts for confirmation before adding missed tasks. New occurrences appear in **To Do** on their scheduled dates.
+- Open an existing unfinished task and choose **Make recurring** to use it as the first occurrence. It keeps its ID, focused minutes, status and checklist progress. Subsequent tasks start with unchecked subtasks and zero focused minutes.
+- Editing in the task inspector changes only that occurrence. **Manage series → Edit this and future tasks** starts from the selected open task and changes it and the template for new occurrences. The selected task keeps its due date. **Edit future tasks** changes only the template and schedule. Other existing tasks keep their history.
+- **Tasks → Recurring** lists schedules even before their first due date. Select one to skip the next date, pause, resume, edit or permanently end the series. **Skip this task** in the inspector removes just that occurrence and offers Undo.
+- **Clear done** moves completed tasks to **Tasks → Archive**. Search or filter the archive and use **Restore** to return a task to the list with its completion date intact.
+
 ## Shared recurrence engine
 
-Schema v5 adds recurring series, skipped dates and pending payments to JSON and MRD1 backups. Older workspaces start with empty collections. Existing tasks and transactions stay independent. The task and finance editors for creating schedules are planned separately.
+Schema v5 adds recurring series, skipped dates and pending payments to JSON and MRD1 backups. Older workspaces start with empty collections. Existing tasks and transactions stay independent. The finance schedule editor is planned separately.
 
 - Daily, Monday–Friday, weekly and monthly rules follow local calendar dates. Weekly rules use the starting weekday. Monthly rules use the original day, clamped to the end of shorter months. The end date is inclusive.
 - Opening Meridian, restoring a backup, returning to the app or crossing local midnight catches up missed entries through today. Each batch saves up to 128 scheduled dates with the next due dates in one IndexedDB transaction. Interrupted catch-up resumes from the last saved batch. While the app is closed, no background service posts transactions.
@@ -66,7 +74,7 @@ The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to Ind
 - Export JSON periodically and before changing deployments. Browser storage is specific to the device, profile and origin, and can be cleared or evicted.
 - Settings accepts v1 through v5 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
 - Import, Load Demo and Start Blank require confirmation and keep one pre-replacement copy. Use **Export previous workspace** before another replacement. Start Blank keeps preferences and clears budgets and all records, including archived tasks.
-- **Clear done** archives tasks in the backup. Use Undo to bring them back immediately.
+- **Clear done** archives tasks in the backup. Use Undo to bring them back immediately or restore them later from the archive.
 - If a save fails, export the draft before leaving the page. Retry after freeing space. If another tab changed the workspace, export conflicting edits before reloading. Meridian does not merge whole-workspace backups.
 - If startup fails, export the available recovery copies and check storage access. Preserve those files before clearing any site data. Older builds read the original v1 copy and cannot see edits in IndexedDB. Avoid editing in an older build after migration.
 

@@ -61,3 +61,30 @@ export function occurrenceFor(seriesId: string, occurrenceDate: string): Occurre
 export function isDue(series: RecurrenceSeries, today: string) {
   return series.status === 'active' && series.nextDueDate !== null && series.nextDueDate <= today;
 }
+
+// Count a backdated schedule without expanding years of tasks in the form.
+export function countThrough(rule: RecurrenceRule, through: string) {
+  const first = dueOnOrAfter(rule, rule.startDate);
+  const end = rule.endDate && rule.endDate < through ? rule.endDate : through;
+  if (!first || first > end) return 0;
+  const start = calendarDate(first);
+  const last = calendarDate(end);
+  const days = (last.getTime() - start.getTime()) / 86400000 + 1;
+  switch (rule.frequency) {
+    case 'daily': return days;
+    case 'weekly': return Math.ceil(days / 7);
+    case 'weekdays': {
+      let count = Math.floor(days / 7) * 5;
+      for (let i = 0; i < days % 7; i++) {
+        const weekday = (start.getUTCDay() + i) % 7;
+        if (weekday !== 0 && weekday !== 6) count++;
+      }
+      return count;
+    }
+    case 'monthly': {
+      const months = (last.getUTCFullYear() - start.getUTCFullYear()) * 12 + last.getUTCMonth() - start.getUTCMonth();
+      const final = dueOnOrAfter(rule, end.slice(0, 8) + '01');
+      return months + (final && final <= end ? 1 : 0);
+    }
+  }
+}

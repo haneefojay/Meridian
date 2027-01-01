@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import type { TaskPriority, TaskStatus } from '../types';
+import { RecurrenceEditor } from './RecurrenceEditor';
+import { confirmBackfill, schedulePreview, type ScheduleDraft } from '../lib/schedulePreview';
+import type { RecurrenceRule, TaskPriority, TaskStatus } from '../types';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, toDateKey } from '../lib/dates';
 
 interface QuickCaptureProps {
   initialTab?: 'task' | 'note' | 'expense';
   defaultStatus?: TaskStatus;
+  recurring?: boolean;
   onClose: () => void;
-  onAddTask: (data: { title: string; priority: TaskPriority; dueDate: string; tag: string; status: TaskStatus }) => void;
+  onAddTask: (data: { title: string; priority: TaskPriority; dueDate: string; tag: string; status: TaskStatus }, rule?: RecurrenceRule) => void;
   onAddNote: (data: { title: string; tag: string; content: string }) => void;
   onAddTx: (data: { type: 'income' | 'expense'; amount: number; category: string; date: string; description: string }) => void;
 }
@@ -15,6 +18,7 @@ interface QuickCaptureProps {
 export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
   initialTab = 'task',
   defaultStatus = 'todo',
+  recurring,
   onClose,
   onAddTask,
   onAddNote,
@@ -26,7 +30,10 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
   // Task state
   const [tTitle, setTTitle] = useState('');
   const [tPriority, setTPriority] = useState<TaskPriority>('medium');
-  const [tDue, setTDue] = useState(today);
+  const [schedule, setSchedule] = useState<ScheduleDraft>({
+    startDate: today, frequency: recurring ? 'daily' : '', endDate: '',
+  });
+  const preview = schedulePreview(schedule);
   const [tTag, setTTag] = useState('Personal');
 
   // Note state
@@ -45,7 +52,11 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
     e.preventDefault();
     if (tab === 'task') {
       if (!tTitle.trim()) return;
-      onAddTask({ title: tTitle.trim(), priority: tPriority, dueDate: tDue, tag: tTag.trim() || 'Personal', status: defaultStatus });
+      // A suspended form can cross midnight before the user submits it.
+      const latest = schedulePreview(schedule);
+      if (latest.error || !confirmBackfill(latest)) return;
+      onAddTask({ title: tTitle.trim(), priority: tPriority, dueDate: schedule.startDate,
+        tag: tTag.trim() || 'Personal', status: defaultStatus }, latest.rule);
     } else if (tab === 'note') {
       if (!nTitle.trim()) return;
       onAddNote({ title: nTitle.trim(), tag: nTag, content: nContent });
@@ -86,10 +97,11 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
             {tab === 'task' && (
               <>
                 <div>
-                  <label className="label">Task</label>
+                  <label className="label" htmlFor="capture-task">Task</label>
                   <input
                     autoFocus
                     className="input"
+                    id="capture-task"
                     placeholder="What needs to move forward?"
                     value={tTitle}
                     onChange={(e) => setTTitle(e.target.value)}
@@ -98,24 +110,24 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
                 </div>
                 <div className="grid-2" style={{ gap: 10 }}>
                   <div>
-                    <label className="label">Priority</label>
-                    <select className="select" value={tPriority} onChange={(e) => setTPriority(e.target.value as TaskPriority)}>
+                    <label className="label" htmlFor="capture-priority">Priority</label>
+                    <select id="capture-priority" className="select" value={tPriority} onChange={(e) => setTPriority(e.target.value as TaskPriority)}>
                       <option value="high">High priority</option>
                       <option value="medium">Medium priority</option>
                       <option value="low">Low priority</option>
                     </select>
                   </div>
                   <div>
-                    <label className="label">Due date</label>
-                    <input className="input" type="date" value={tDue} onChange={(e) => setTDue(e.target.value)} />
+                    <label htmlFor="capture-tag" className="label">Tag / Area</label>
+                    <input id="capture-tag" className="input" value={tTag} onChange={(e) => setTTag(e.target.value)} placeholder="Work, Life, Health…" />
                   </div>
                 </div>
-                <div>
-                  <label className="label">Tag / Area</label>
-                  <input className="input" value={tTag} onChange={(e) => setTTag(e.target.value)} placeholder="Work, Life, Health…" />
-                </div>
-                <button type="submit" className="btn btn-primary" style={{ width: '100%', padding: '11px' }}>
-                  Save Task
+                <RecurrenceEditor draft={schedule} onChange={setSchedule} preview={preview} optional />
+                {schedule.frequency && !preview.error && <span className="schedule-hint">
+                  Tasks appear in To Do on their scheduled dates. Manage the series in Tasks → Recurring.
+                </span>}
+                <button type="submit" disabled={!!preview.error} className="btn btn-primary" style={{ width: '100%', padding: '11px' }}>
+                  {schedule.frequency ? 'Save recurring task' : 'Save Task'}
                 </button>
               </>
             )}

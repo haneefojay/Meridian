@@ -70,6 +70,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         `${next.tasks.length} tasks, ${next.archivedTasks.length} archived, ${next.habits.length} habits`,
         `${next.focusSessions.length} focus sessions, ${next.notes.length} notes, ${next.goals.length} goals`,
         `${next.transactions.length} transactions, ${Object.keys(next.budgets).length} budgets, ${Object.keys(next.checkins).length} check-ins`,
+        ...(next.recurrenceSeries.length ? [
+          `${next.recurrenceSeries.length} recurring series, ${next.pendingBills.length} pending payments`,
+          'Due entries will be generated, including any automatic transactions.',
+        ] : []),
       ].join('\n');
       if (!window.confirm(`${source}\n${summary}\n\nReplace this workspace and stop any active timer? Only the most recent pre-replacement copy is kept locally. Export older copies first.`)) return;
       await onReplaceState(next);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AppState, RouteId, TaskStatus, ThemePref, ToastItem } from './types';
 import { formatShortDate, toDateKey, uid } from './lib/dates';
+import { removeRecord, restoreRecord } from './lib/recurrenceActions';
 import { applyTheme } from './lib/storage';
 import type { WorkspaceStore } from './lib/workspaceStore';
 import {
@@ -210,9 +211,9 @@ export default function App({ state, store, saveStatus }: {
     const target = state.tasks.find((t) => t.id === id);
     if (!target) return;
     setDrawerTaskId(null);
-    setState((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => t.id !== id) }));
+    setState((prev) => removeRecord(prev, 'tasks', id));
     pushToast('Task deleted', {
-      onUndo: () => setState((prev) => ({ ...prev, tasks: [target, ...prev.tasks] })),
+      onUndo: () => setState((prev) => restoreRecord(prev, 'tasks', target)),
     });
   };
 
@@ -432,9 +433,9 @@ export default function App({ state, store, saveStatus }: {
             onDeleteTx={(id) => {
               const target = state.transactions.find((t) => t.id === id);
               if (!target) return;
-              setState((prev) => ({ ...prev, transactions: prev.transactions.filter((t) => t.id !== id) }));
+              setState((prev) => removeRecord(prev, 'transactions', id));
               pushToast('Transaction deleted', {
-                onUndo: () => setState((prev) => ({ ...prev, transactions: [target, ...prev.transactions] })),
+                onUndo: () => setState((prev) => restoreRecord(prev, 'transactions', target)),
               });
             }}
             onUpdateBudget={(cat, limit) => {

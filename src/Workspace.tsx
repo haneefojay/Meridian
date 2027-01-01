@@ -14,7 +14,9 @@ async function start(): Promise<Startup> {
   try {
     db = await openWorkspaceDB();
     const { current, original } = await initializeWorkspace(db, localStorage);
-    return { store: new WorkspaceStore(db, current, original) };
+    const store = new WorkspaceStore(db, current, original);
+    store.catchUp();
+    return { store };
   } catch (error) {
     const backups: Backup[] = [];
     try {
@@ -79,6 +81,7 @@ function Connected({ store }: { store: WorkspaceStore }) {
 
   return <>
     <App key={view.generation} store={store} state={state} saveStatus={status} />
+    {view.catchingUp && <div className="storage-overlay" role="status">Catching up on recurring entries…</div>}
     {view.replacing && <div className="storage-overlay" role="status">Replacing workspace…</div>}
     {(status === 'error' || stale) ? (
       <aside role="alert" className="storage-warning">

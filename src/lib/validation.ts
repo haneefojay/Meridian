@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { AppState } from '../types';
+import type { AppState, Occurrence } from '../types';
+import { dueAfter, dueOnOrAfter, isCalendarDay, occurrenceFor } from './recurrence';
 import { DEFAULT_SETTINGS } from './seed';
 
 const text = z.string();
@@ -32,6 +33,30 @@ const task = z.strictObject({
   starred: z.boolean(), subtasks: checklist, createdAt: timestamp, completedAt: timestamp.nullish(),
 });
 
+const transaction = z.strictObject({
+  id, type: z.enum(['income', 'expense']), amount: positive, category: text, description: text, date,
+});
+
+const occurrence = z.strictObject({ seriesId: id, occurrenceDate: date, occurrenceKey: id });
+const schedule = {
+  id, rule: z.strictObject({
+    frequency: z.enum(['daily', 'weekdays', 'weekly', 'monthly']), startDate: date, endDate: date.optional(),
+  }),
+  status: z.enum(['active', 'paused', 'ended']), effectiveFrom: date, nextDueDate: date.nullable(),
+  createdAt: timestamp, updatedAt: timestamp,
+};
+const series = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...schedule, kind: z.literal('task'),
+    template: task.pick({ title: true, notes: true, priority: true, tag: true, estimateMin: true, starred: true })
+      .extend({ subtasks: z.array(text) }),
+  }),
+  z.strictObject({
+    ...schedule, kind: transaction.shape.type, postingMode: z.enum(['confirm', 'automatic']),
+    template: transaction.pick({ amount: true, category: true, description: true }),
+  }),
+]);
+
 const collections = {
   tasks: collection(task),
   habits: collection(z.strictObject({
@@ -44,9 +69,7 @@ const collections = {
   notes: collection(z.strictObject({
     id, title: text, tag: text, pinned: z.boolean(), content: text, createdAt: timestamp, updatedAt: timestamp,
   })),
-  transactions: collection(z.strictObject({
-    id, type: z.enum(['income', 'expense']), amount: positive, category: text, description: text, date,
-  })),
+  transactions: collection(transaction),
   budgets: z.record(text.refine(key => !Object.hasOwn(Object.prototype, key)), z.number().nonnegative()),
   goals: collection(z.strictObject({
     id, title: text, area: text, targetDate: optionalDate, current: z.number(),
@@ -66,13 +89,52 @@ export const legacySchema = z.strictObject({
   checkins: collections.checkins.default({}),
 });
 
+const recurringTask = task.extend({ occurrence: occurrence.optional() });
 export const workspaceSchema = z.strictObject({
-  version: z.literal(4), initialized: z.literal(true), settings, ...collections,
-  archivedTasks: collection(task.extend({ status: z.literal('done') })),
+  version: z.literal(5), initialized: z.literal(true), settings, ...collections,
+  tasks: collection(recurringTask),
+  archivedTasks: collection(recurringTask.extend({ status: z.literal('done') })),
+  transactions: collection(transaction.extend({ occurrence: occurrence.optional() })),
+  recurrenceSeries: collection(series),
+  recurrenceExclusions: z.array(occurrence),
+  pendingBills: collection(transaction.extend({ occurrence })),
 }).refine(state => {
   const active = new Set(state.tasks.map(t => t.id));
   return state.archivedTasks.every(t => !active.has(t.id));
-}, 'An archived task cannot also be active');
+}, 'An archived task cannot also be active').refine(validRecurrences, 'Invalid or duplicate recurrence data');
+
+function validRecurrences(state: AppState) {
+  const byId = new Map(state.recurrenceSeries.map(s => [s.id, s]));
+  const seen = new Set<string>();
+  function register(ref: Occurrence | undefined, kind?: string) {
+    if (!ref) return true;
+    const { seriesId, occurrenceDate, occurrenceKey } = ref;
+    const owner = byId.get(seriesId);
+    if (!owner || (kind && owner.kind !== kind) || seen.has(occurrenceKey) ||
+        occurrenceKey !== occurrenceFor(seriesId, occurrenceDate).occurrenceKey) return false;
+    seen.add(occurrenceKey);
+    return true;
+  }
+  const posted = new Set(state.transactions.map(tx => tx.id));
+  if (!state.tasks.every(t => register(t.occurrence, 'task')) ||
+      !state.archivedTasks.every(t => register(t.occurrence, 'task')) ||
+      !state.transactions.every(t => register(t.occurrence, t.type)) ||
+      !state.pendingBills.every(t => !posted.has(t.id) && t.date === t.occurrence.occurrenceDate && register(t.occurrence, t.type)) ||
+      !state.recurrenceExclusions.every(ref => register(ref))) return false;
+
+  // Stale cursors may replay safely. A cursor ahead of missing records would
+  // silently skip them. Stop at the first gap, even for very long date ranges.
+  return state.recurrenceSeries.every(({ id, rule, effectiveFrom, nextDueDate }) => {
+    if (!isCalendarDay(effectiveFrom) || !isCalendarDay(rule.startDate) || effectiveFrom < rule.startDate ||
+        (rule.endDate !== undefined && (!isCalendarDay(rule.endDate) || rule.endDate < rule.startDate))) return false;
+    let day = dueOnOrAfter(rule, effectiveFrom);
+    while (day !== nextDueDate) {
+      if (!day || (nextDueDate && day > nextDueDate) || !seen.has(occurrenceFor(id, day).occurrenceKey)) return false;
+      day = dueAfter(rule, day);
+    }
+    return true;
+  });
+}
 
 export function validateWorkspace(input: unknown): AppState {
   const result = workspaceSchema.safeParse(input);

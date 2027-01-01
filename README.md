@@ -50,12 +50,21 @@ Open **Timer preferences** in Focus Studio or Settings. Focus Studio saves switc
 - **Background alerts** requires notification permission. Enable it on HTTPS or localhost. On supported iPhones and iPads, use the installed Home Screen app. Notifications omit task names. Selecting one opens Focus Studio.
 - A service worker can display alerts when Meridian is executing. It cannot guarantee a scheduled alarm if the operating system suspends or closes the app. Timer state and cycle progress stay on this browser and are excluded from backups.
 
+## Shared recurrence engine
+
+Schema v5 adds recurring series, skipped dates and pending payments to JSON and MRD1 backups. Older workspaces start with empty collections. Existing tasks and transactions stay independent. The task and finance editors for creating schedules are planned separately.
+
+- Daily, Monday–Friday, weekly and monthly rules follow local calendar dates. Weekly rules use the starting weekday. Monthly rules use the original day, clamped to the end of shorter months. The end date is inclusive.
+- Opening Meridian, restoring a backup, returning to the app or crossing local midnight catches up missed entries through today. Each batch saves up to 128 scheduled dates with the next due dates in one IndexedDB transaction. Interrupted catch-up resumes from the last saved batch. While the app is closed, no background service posts transactions.
+- Each entry keeps its series ID and original scheduled date, even after editing its due date or confirming a different payment date. Archiving, deleting and undoing a deletion preserve that identity. Resuming a paused series skips the pause period. Changing or ending a schedule preserves earlier entries.
+- Recurring income and expenses default to confirmation. Pending payments stay outside the ledger, totals and CSV. Only explicit automatic schedules post on their due dates, including during catch-up. Review recurring schedules before importing a backup.
+
 ## Local data and recovery
 
-The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to IndexedDB (`meridian`, workspace schema v4). Existing v2 and v3 workspaces upgrade in place, including running or paused v3 timers. Historical sessions keep their original dates and display times. New sessions also record a precise completion timestamp. The original localStorage value stays intact. An independent copy is kept in the database. Existing empty workspaces stay empty. Only a genuinely new installation starts with demo data. The theme also uses `meridian_theme` for the initial paint.
+The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to IndexedDB (`meridian`, workspace schema v5). Existing v2 through v4 workspaces upgrade in place, retaining running or paused timers and Pomodoro progress. Historical sessions keep their original dates and display times. New sessions also record a precise completion timestamp. The original localStorage value stays intact. An independent copy is kept in the database. Existing empty workspaces stay empty. Only a genuinely new installation starts with demo data. The theme also uses `meridian_theme` for the initial paint.
 
 - Export JSON periodically and before changing deployments. Browser storage is specific to the device, profile and origin, and can be cleared or evicted.
-- Settings accepts v1 through v4 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
+- Settings accepts v1 through v5 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
 - Import, Load Demo and Start Blank require confirmation and keep one pre-replacement copy. Use **Export previous workspace** before another replacement. Start Blank keeps preferences and clears budgets and all records, including archived tasks.
 - **Clear done** archives tasks in the backup. Use Undo to bring them back immediately.
 - If a save fails, export the draft before leaving the page. Retry after freeing space. If another tab changed the workspace, export conflicting edits before reloading. Meridian does not merge whole-workspace backups.

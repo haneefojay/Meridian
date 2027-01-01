@@ -10,7 +10,42 @@ export interface Subtask {
   done: boolean;
 }
 
+export interface Occurrence {
+  seriesId: string;
+  occurrenceDate: string;
+  occurrenceKey: string;
+}
+
+export interface RecurrenceRule {
+  frequency: 'daily' | 'weekdays' | 'weekly' | 'monthly';
+  startDate: string;
+  endDate?: string;
+}
+
+export interface TaskSchedule {
+  kind: 'task';
+  template: Pick<Task, 'title' | 'notes' | 'priority' | 'tag' | 'estimateMin' | 'starred'> & { subtasks: string[] };
+}
+
+export interface PaymentSchedule {
+  kind: Transaction['type'];
+  template: Pick<Transaction, 'amount' | 'category' | 'description'>;
+  postingMode: 'confirm' | 'automatic';
+}
+
+export type RecurrenceSeries = (TaskSchedule | PaymentSchedule) & {
+  id: string;
+  rule: RecurrenceRule;
+  // Resume and future edits can move this boundary without shifting the calendar anchor.
+  effectiveFrom: string;
+  nextDueDate: string | null;
+  status: 'active' | 'paused' | 'ended';
+  createdAt: number;
+  updatedAt: number;
+};
+
 export interface Task {
+  occurrence?: Occurrence;
   id: string;
   title: string;
   notes: string;
@@ -56,6 +91,7 @@ export interface Note {
 }
 
 export interface Transaction {
+  occurrence?: Occurrence;
   id: string;
   type: 'income' | 'expense';
   amount: number;
@@ -106,7 +142,10 @@ export interface AppSettings extends TimerPreferences {
 }
 
 export interface AppState {
-  version: 4;
+  version: 5;
+  recurrenceSeries: RecurrenceSeries[];
+  recurrenceExclusions: Occurrence[];
+  pendingBills: Array<Transaction & { occurrence: Occurrence }>;
   initialized: true;
   archivedTasks: Task[];
   settings: AppSettings;

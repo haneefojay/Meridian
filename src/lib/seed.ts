@@ -23,7 +23,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export function createBlankState(settings = DEFAULT_SETTINGS): AppState {
   return {
-    version: 4, initialized: true, settings: { ...settings },
+    version: 5, initialized: true, settings: { ...settings },
+    recurrenceSeries: [], recurrenceExclusions: [], pendingBills: [],
     tasks: [], archivedTasks: [], habits: [], focusSessions: [], notes: [],
     transactions: [], budgets: {}, goals: [], checkins: {},
   };

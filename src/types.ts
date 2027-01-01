@@ -86,7 +86,15 @@ export interface DailyCheckin {
   intention: string;
 }
 
-export interface AppSettings {
+export interface TimerPreferences {
+  pomodoroEnabled: boolean;
+  autoStartBreaks: boolean;
+  autoStartFocus: boolean;
+  keepScreenAwake: boolean;
+  timerNotifications: boolean;
+}
+
+export interface AppSettings extends TimerPreferences {
   name: string;
   currency: CurrencyCode;
   dailyFocusGoal: number;
@@ -98,7 +106,7 @@ export interface AppSettings {
 }
 
 export interface AppState {
-  version: 3;
+  version: 4;
   initialized: true;
   archivedTasks: Task[];
   settings: AppSettings;

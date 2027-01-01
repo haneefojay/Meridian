@@ -98,6 +98,11 @@ class AmbientAudioEngine {
     this.gain.gain.value = Math.max(0, Math.min(1, volume)) * scale;
   }
 
+  // Some browsers only allow an audio context to start during a user gesture.
+  prepareChime(): void {
+    try { this.ensure(); } catch { /* The timer can run without audio. */ }
+  }
+
   chime(): void {
     const ctx = this.ensure();
     if (!ctx) return;

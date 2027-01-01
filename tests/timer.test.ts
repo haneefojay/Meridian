@@ -38,7 +38,9 @@ describe('Focus timestamps', () => {
     expect(step(resumed, { type: 'link', taskId: 't2' }, 101 * minute)).toBeNull();
     const done = step(resumed, { type: 'expire' }, 116 * minute);
     expect(done.state.focusSessions.at(-1)).toMatchObject({ minutes: 25, taskId: 't1', id: 'fs_first' });
-    expect(done.timer.durationMs).toBe(45 * minute);
+    expect(done.timer).toMatchObject({ mode: 'short', startedAtMs: startAt + 115 * minute - 543 });
+    const ready = step(done, { type: 'expire' }, 121 * minute);
+    expect(ready.timer).toMatchObject({ mode: 'focus', durationMs: 45 * minute, runId: null });
   });
 
   it('logs one session on the deadline day after a long suspension, even on a competing action', () => {
@@ -104,5 +106,92 @@ describe('Focus timestamps', () => {
   it('keeps v2 history unchanged without synthesizing timestamps', () => {
     const state = createSeedState();
     expect(migrateWorkspace({ ...state, version: 2 })).toEqual(state);
+  });
+});
+
+describe('Pomodoro cycles', () => {
+  it('takes three short breaks and one long break, then starts a fresh cycle', () => {
+    let run = running();
+    run.state.settings.autoStartFocus = true;
+    const before = run.state;
+    let offset = 0;
+    for (let count = 1; count <= 4; count++) {
+      offset += 25 * minute;
+      const rest = step(run, { type: 'expire' }, offset + 300);
+      const long = count === 4;
+      expect(rest.timer).toMatchObject({
+        mode: long ? 'long' : 'short', completedFocus: count,
+        durationMs: (long ? 15 : 5) * minute, startedAtMs: startAt + offset,
+      });
+      expect(rest.feedback?.alert?.runId).toBe(run.timer.runId);
+      offset += rest.timer.durationMs;
+      run = step(rest, { type: 'expire', autoFocusId: 'next-' + count }, offset + 123);
+      expect(run.timer).toMatchObject({
+        mode: 'focus', completedFocus: count % 4, taskId: 't1', runId: 'next-' + count,
+        startedAtMs: startAt + offset,
+      });
+      expect(run.state.focusSessions).toHaveLength(before.focusSessions.length + count);
+      expect(run.state.tasks[0].focusedMin).toBe(before.tasks[0].focusedMin + 25 * count);
+    }
+  });
+
+  it('starts breaks by default and waits for the user before the next Focus', () => {
+    const rest = step(running(), { type: 'expire' }, 25 * minute);
+    expect(rest.timer.startedAtMs).toBe(startAt + 25 * minute);
+    const ready = step(rest, { type: 'expire', autoFocusId: 'ignored' }, 30 * minute);
+    expect(ready.timer).toMatchObject({ mode: 'focus', completedFocus: 1, runId: null });
+    expect(ready.feedback?.alert?.runId).toBe(rest.timer.runId);
+  });
+
+  it('supports manual break starts and skipping a running or waiting break', () => {
+    const run = running();
+    run.state.settings.autoStartBreaks = false;
+    run.state.settings.autoStartFocus = true;
+    const waiting = step(run, { type: 'expire' }, 25 * minute);
+    expect(waiting.timer).toMatchObject({ mode: 'short', completedFocus: 1, runId: null });
+    const started = step(waiting, { type: 'toggle', id: 'rest' }, 26 * minute);
+    for (const phase of [waiting, started]) {
+      const ready = step(phase, { type: 'finish' }, 27 * minute);
+      expect(ready.timer).toMatchObject({ mode: 'focus', completedFocus: 1, runId: null });
+      expect(ready.state).toBe(waiting.state);
+      expect(ready.feedback).toBeUndefined();
+    }
+  });
+
+  it('leaves cycles disabled for users who select independent timers', () => {
+    const run = running();
+    run.state.settings.pomodoroEnabled = false;
+    const done = step(run, { type: 'expire' }, 25 * minute);
+    expect(done.timer).toEqual(idleTimer(run.state));
+    expect(done.feedback?.alert?.title).toBe('Focus complete');
+  });
+
+  it('never manufactures a Focus interval on reload, hidden expiry or long gaps', () => {
+    const run = running();
+    run.state.settings.autoStartFocus = true;
+    const rest = step(run, { type: 'expire' }, 27 * minute);
+    expect(deadline(rest.timer)).toBe(startAt + 30 * minute);
+    for (const ready of [
+      step(run, { type: 'expire', autoFocusId: 'never' }, 180 * minute),
+      step(rest, { type: 'expire', autoFocusId: 'never' }, 180 * minute),
+      step(rest, { type: 'expire' }, 30 * minute),
+    ]) {
+      expect(ready.timer).toMatchObject({ mode: 'focus', startedAtMs: null, runId: null, completedFocus: 1 });
+      expect(ready.state.focusSessions).toHaveLength(run.state.focusSessions.length + 1);
+    }
+  });
+
+  it('keeps completed work through early finishes, Flow, resets and changes of preset', () => {
+    const run = running();
+    run.timer.completedFocus = 2;
+    const early = step(run, { type: 'finish' }, 6 * minute);
+    const reset = step(run, { type: 'reset' }, 6 * minute);
+    const preset = step(reset, { type: 'select', mode: 'focus', minutes: 45 }, 7 * minute);
+    const flow = step(preset, { type: 'select', mode: 'stopwatch' }, 7 * minute);
+    const done = step(step(flow, toggle, 7 * minute), { type: 'finish' }, 10 * minute);
+    for (const phase of [early, reset, preset, flow, done]) {
+      expect(phase.timer.completedFocus).toBe(2);
+      expect(phase.feedback?.alert).toBeUndefined();
+    }
   });
 });

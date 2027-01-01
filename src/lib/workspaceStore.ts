@@ -1,5 +1,5 @@
 import type { AppState } from '../types';
-import { idleTimer, transition, type TimerAction, type TimerChange, type TimerRuntime } from './timer';
+import { configuredDuration, idleTimer, transition, type TimerAction, type TimerChange, type TimerRuntime } from './timer';
 import { checked, commitWorkspace, LEGACY_KEY, RevisionConflict, type Snapshot, type WorkspaceDB } from './workspaceDb';
 
 type View = {
@@ -107,8 +107,14 @@ export class WorkspaceStore {
     const state = action(this.view.state);
     if (state === this.view.state) return;
     let timer = this.view.timer;
-    if (!timer.runId && timer.mode === 'focus' && state.settings.focusMinutes !== this.view.state.settings.focusMinutes) {
-      timer = idleTimer(state, 'focus', timer.taskId);
+    if (!timer.runId && state.settings !== this.view.state.settings) {
+      const durationMs = configuredDuration(state.settings, timer.mode);
+      if (durationMs !== configuredDuration(this.view.state.settings, timer.mode)) {
+        timer = { ...timer, durationMs };
+      }
+    }
+    if (!state.settings.pomodoroEnabled && timer.completedFocus) {
+      timer = { ...timer, completedFocus: 0 };
     }
     this.editsPending++;
     this.enqueue(state, timer);

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Maximize2, Minimize2, Pause, Play, Plus, RotateCcw, Volume2, X } from 'lucide-react';
-import type { AppState } from '../types';
+import type { AppState, TimerPreferences } from '../types';
+import type { WakeStatus } from '../hooks/useWakeLock';
+import { TimerOptions } from '../components/TimerOptions';
 import type { AmbientMode } from '../lib/audio';
 import { formatClock, toDateKey } from '../lib/dates';
 import { getFocusMinutes } from '../lib/metrics';
@@ -9,6 +11,9 @@ import type { TimerMode } from '../lib/timer';
 interface FocusViewProps {
   state: AppState;
   mode: TimerMode;
+  completedFocus: number;
+  wakeStatus: WakeStatus;
+  onPreferences: (patch: Partial<TimerPreferences>) => void;
   running: boolean;
   active: boolean;
   interrupted: boolean;
@@ -34,6 +39,9 @@ interface FocusViewProps {
 export const FocusView: React.FC<FocusViewProps> = ({
   state,
   mode,
+  completedFocus,
+  wakeStatus,
+  onPreferences,
   running,
   active,
   interrupted,
@@ -69,6 +77,15 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const activeTask = openTasks.find(t => t.id === linkedTaskId);
   const workingLabel = active ? sessionLabel : activeTask?.title;
 
+  const cycling = state.settings.pomodoroEnabled && mode !== 'stopwatch';
+  const canSkip = cycling && (mode === 'short' || mode === 'long');
+  const phase = mode === 'focus' ? `Focus ${completedFocus + 1} of 4`
+    : `${mode === 'long' ? 'Long' : 'Short'} break · ${completedFocus} of 4 complete`;
+  const wakeLabel = {
+    active: 'Keeping screen awake', unavailable: 'Screen lock unavailable',
+    requesting: 'Requesting screen lock…', released: 'Screen lock released', off: '',
+  }[wakeStatus];
+
   const r = 114;
   const c = 2 * Math.PI * r;
   const progress =
@@ -83,12 +100,18 @@ export const FocusView: React.FC<FocusViewProps> = ({
     <div className="focus-stage" style={isZen ? { gap: 18 } : undefined}>
       <div className="segmented" style={{ marginBottom: isZen ? 12 : 24 }}>
         {([['focus', 'Focus'], ['short', 'Short Break'], ['long', 'Long Break'], ['stopwatch', 'Flow']] as const).map(([id, label]) => (
-          <button key={id} type="button" className={`seg-btn ${mode === id ? 'active' : ''}`} onClick={() => onChangeMode(id)}>
+          <button key={id} type="button" className={`seg-btn ${mode === id ? 'active' : ''}`} aria-pressed={mode === id} onClick={() => onChangeMode(id)}>
             {label}
           </button>
         ))}
       </div>
 
+      {cycling && <div className="cycle-status" role="status">
+        <span aria-hidden="true" className="cycle-dots">
+          {[1, 2, 3, 4].map(n => <i key={n} className={n <= completedFocus ? 'filled' : ''} />)}
+        </span>
+        {phase}
+      </div>}
       <div className="focus-ring-wrap">
         <div className={`focus-aura ${running ? 'active' : ''}`} />
         <svg viewBox="0 0 268 268" style={{ transform: 'rotate(-90deg)', position: 'relative' }}>
@@ -130,6 +153,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
         </div>
       </div>
 
+      {wakeLabel && <div className="wake-status" role="status">{wakeLabel}</div>}
       {interrupted && <p role="alert">Clock changed. Resume from the last known time or reset.</p>}
       <div className="focus-controls">
         <button type="button" className="btn btn-secondary focus-side-btn" onClick={onReset} aria-label="Reset">
@@ -143,8 +167,8 @@ export const FocusView: React.FC<FocusViewProps> = ({
           {running ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
           <span>{running ? 'Pause' : active ? 'Resume' : 'Start'}</span>
         </button>
-        <button type="button" className="btn btn-secondary focus-done-btn" onClick={onComplete} disabled={!active}>
-          Done
+        <button type="button" className="btn btn-secondary focus-done-btn" onClick={onComplete} disabled={!active && !canSkip}>
+          {canSkip ? 'Skip' : 'Done'}
         </button>
       </div>
 
@@ -210,6 +234,7 @@ export const FocusView: React.FC<FocusViewProps> = ({
                 <option key={t.id} value={t.id}>{t.title}</option>
               ))}
             </select>
+            <TimerOptions value={state.settings} onChange={onPreferences} />
           </div>
         </section>
 

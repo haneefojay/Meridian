@@ -79,21 +79,23 @@ export async function initializeWorkspace(db: WorkspaceDB, storage: Pick<Storage
       }
     }
     if (original === undefined) throw new Error('Missing migration record.');
-    if (snapshot.state?.version !== 3) {
+    if (snapshot.state?.version !== 4) {
       if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1) {
         throw new Error('Invalid workspace revision.');
       }
-      // Bump the revision to fence off any old v2 clients still editing this workspace.
+      // Fence off older clients and keep any in-flight v3 run at its original deadline.
+      const timer = snapshot.timer === undefined ? undefined
+        : timerSchema.parse({ ...snapshot.timer, completedFocus: 0 });
       const revision = snapshot.revision + 1;
-      snapshot = { revision, editRevision: revision, state: migrateWorkspace(snapshot.state) };
+      snapshot = { revision, editRevision: revision, timer, state: migrateWorkspace(snapshot.state) };
       await workspace.put(snapshot, 'current');
       const copy = await workspace.get('current');
-      if (JSON.stringify(copy) !== JSON.stringify(snapshot)) throw new Error('Could not verify v3 migration.');
+      if (JSON.stringify(copy) !== JSON.stringify(snapshot)) throw new Error('Could not verify v4 migration.');
     }
     const current = checked(snapshot);
     await tx.done;
     // The database is authoritative even if the small loss-detection marker is blocked.
-    try { storage.setItem(MARKER, '3'); } catch { /* Storage can be full or read-only. */ }
+    try { storage.setItem(MARKER, '4'); } catch { /* Storage can be full or read-only. */ }
     return { current, original };
   } catch (error) {
     try { tx.abort(); } catch { /* May already be aborted by IndexedDB. */ }

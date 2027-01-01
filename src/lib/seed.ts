@@ -1,7 +1,16 @@
-import type { AppSettings, AppState } from '../types';
+import type { AppSettings, AppState, TimerPreferences } from '../types';
 import { addDays, formatShortDate, shiftMonthKey, toDateKey, toMonthKey } from './dates';
 
+export const DEFAULT_TIMER_PREFERENCES: TimerPreferences = {
+  pomodoroEnabled: true,
+  autoStartBreaks: true,
+  autoStartFocus: false,
+  keepScreenAwake: false,
+  timerNotifications: false,
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
+  ...DEFAULT_TIMER_PREFERENCES,
   name: 'Friend',
   currency: 'NGN',
   dailyFocusGoal: 120,
@@ -14,7 +23,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export function createBlankState(settings = DEFAULT_SETTINGS): AppState {
   return {
-    version: 3, initialized: true, settings: { ...settings },
+    version: 4, initialized: true, settings: { ...settings },
     tasks: [], archivedTasks: [], habits: [], focusSessions: [], notes: [],
     transactions: [], budgets: {}, goals: [], checkins: {},
   };

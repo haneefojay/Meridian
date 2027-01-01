@@ -35,7 +35,7 @@ it('retains both original copies, migrates once and preserves the authoritative 
   expect(first.current.state.settings.name).toBe('Ada 名 📝');
   expect(first.original).toBe(raw);
   expect(values.get(LEGACY_KEY)).toBe(raw);
-  expect(values.get(MARKER)).toBe('3');
+  expect(values.get(MARKER)).toBe('4');
   const blank = await commitWorkspace(db, 1, createBlankState(), { replace: true });
   values.set(LEGACY_KEY, 'changed in old tab');
   expect(await initializeWorkspace(db, storage)).toEqual({ current: blank, original: raw });
@@ -57,7 +57,7 @@ it.each(['', '{', 'null', '{"version":42}', '{"version":1,"tasks":false}'])(
 it('never reseeds after a partial loss or unsupported upgrade', async () => {
   values.set(MARKER, '2');
   await expect(initializeWorkspace(db, storage)).rejects.toThrow('missing');
-  const future = { revision: 8, state: { ...createBlankState(), version: 4 as 3 } };
+  const future = { revision: 8, state: { ...createBlankState(), version: 5 as 4 } };
   await db.put('workspace', future, 'current');
   await db.put('migration', null, 'original');
   await expect(initializeWorkspace(db, storage)).rejects.toThrow();
@@ -129,7 +129,7 @@ it('reports storage errors until retry commits the latest changes', async () => 
 
 it('upgrades existing IndexedDB v2 in place and rejects writes from older revisions', async () => {
   const state = createSeedState();
-  await db.put('workspace', { revision: 7, state: { ...state, version: 2 as 3 } }, 'current');
+  await db.put('workspace', { revision: 7, state: { ...state, version: 2 as 4 } }, 'current');
   await db.put('migration', 'legacy backup', 'original');
   const first = await initializeWorkspace(db, storage);
   expect(first.current).toMatchObject({ state, revision: 8 });
@@ -164,7 +164,7 @@ it('arbitrates two simultaneous expirations with one task update and one complet
   for (const tab of [a, b, latest]) {
     expect(tab.read().state.tasks[0].focusedMin).toBe(before.tasks[0].focusedMin + 25);
     expect(tab.read().state.focusSessions).toHaveLength(before.focusSessions.length + 1);
-    expect(tab.read().timer.runId).toBeNull();
+    expect(tab.read().timer).toMatchObject({ runId: 'break_single', completedFocus: 1, mode: 'short' });
   }
 });
 
@@ -184,7 +184,7 @@ it('keeps a run recoverable and withholds feedback until the completion write su
   store.retry();
   await vi.waitFor(() => expect(store.read().status).toBe('saved'));
   expect(feedback).toHaveBeenCalledOnce();
-  expect((await openStore()).read().timer.runId).toBeNull();
+  expect((await openStore()).read().timer).toMatchObject({ runId: 'break_single', completedFocus: 1 });
 });
 
 it('retains paused time alongside edits and clears only runtime on import', async () => {
@@ -199,4 +199,52 @@ it('retains paused time alongside edits and clears only runtime on import', asyn
   await restored.replace(restored.read().state);
   expect((await openStore()).read().timer).toMatchObject({ durationMs: 3000000, runId: null });
   expect((await db.get('workspace', 'previous'))?.timer).toBeUndefined();
+});
+
+it.each([true, false])('preserves a v3 timer during upgrade, running = %s', async running => {
+  const state = createSeedState();
+  const { name, currency, dailyFocusGoal, focusMinutes, shortBreakMinutes, longBreakMinutes, soundEnabled, theme } = state.settings;
+  const settings = { name, currency, dailyFocusGoal, focusMinutes, shortBreakMinutes, longBreakMinutes, soundEnabled, theme };
+  const timer = {
+    mode: 'focus', durationMs: 1500000, elapsedMs: 45000, startedAtMs: running ? at : null,
+    runId: 'old', taskId: 't1', label: 'Previously running',
+  };
+  const old = { revision: 3, state: { ...state, version: 3, settings }, timer };
+  await db.put('workspace', old as unknown as import('../src/lib/workspaceDb').Snapshot, 'current');
+  await db.put('migration', null, 'original');
+  const store = await openStore();
+  expect(store.read().timer).toEqual({ ...timer, completedFocus: 0 });
+  expect(store.read().state).toEqual(state);
+  expect((await openStore()).read().timer).toEqual(store.read().timer);
+  expect((await db.get('workspace', 'current'))?.revision).toBe(4);
+});
+
+it('preserves the cycle across reload and duration changes and clears it on replacement', async () => {
+  const store = await openStore();
+  const feedback = vi.fn();
+  store.dispatchTimer(startTimer, at, feedback);
+  store.dispatchTimer(expire, at + 1500000, feedback);
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  const next = await openStore();
+  expect(next.read().timer).toMatchObject({ mode: 'short', completedFocus: 1, startedAtMs: at + 1500000 });
+  next.dispatchTimer(expire, at + 1800000, feedback);
+  next.update(s => ({ ...s, settings: { ...s.settings, focusMinutes: 30 } }));
+  await vi.waitFor(() => expect(next.read().status).toBe('saved'));
+  expect(next.read().timer).toMatchObject({ mode: 'focus', durationMs: 1800000, completedFocus: 1 });
+  await next.replace(next.read().state);
+  expect((await openStore()).read().timer.completedFocus).toBe(0);
+});
+
+it('updates a waiting break but freezes the running interval and clears progress when cycles are disabled', async () => {
+  const store = await openStore();
+  const feedback = vi.fn();
+  store.update(s => ({ ...s, settings: { ...s.settings, autoStartBreaks: false } }));
+  store.dispatchTimer(startTimer, at, feedback);
+  store.dispatchTimer(expire, at + 1500000, feedback);
+  store.update(s => ({ ...s, settings: { ...s.settings, shortBreakMinutes: 8 } }));
+  expect(store.read().timer).toMatchObject({ mode: 'short', durationMs: 480000, completedFocus: 1 });
+  store.dispatchTimer({ type: 'toggle', id: 'break' }, at + 1501000, feedback);
+  store.update(s => ({ ...s, settings: { ...s.settings, shortBreakMinutes: 6, pomodoroEnabled: false } }));
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  expect((await openStore()).read().timer).toMatchObject({ durationMs: 480000, completedFocus: 0 });
 });

@@ -40,12 +40,22 @@ Focus, Short Break, Long Break and Flow use timestamps. Closing the page or susp
 - The active timer belongs to the local browser. Backups include completed sessions only. Replacing the workspace clears the active timer.
 - Visible clock jumps can pause the timer for review. A system clock change while the page is closed cannot always be distinguished from elapsed time. A suspended page can deliver its completion chime only when execution resumes and browser audio is allowed.
 
+### Pomodoro cycles and alerts
+
+Open **Timer preferences** in Focus Studio or Settings. Focus Studio saves switches immediately. In Settings, select **Save Preferences** after editing the switches or interval lengths.
+
+- Meridian starts a five-minute break after each full Focus interval and a 15-minute break after the fourth. Skipping a break returns to an idle Focus timer. Early finishes, resets, manual logs and Flow do not advance the cycle. Turning cycles off clears the cycle count.
+- Automatic next Focus is optional and off by default. It requires a visible page with a recent timer tick. After a long suspension, Meridian credits only the completed interval, accounts for any elapsed automatic break and waits for you to start more work.
+- **Keep screen awake** requests a screen Wake Lock while the timer runs in a visible page. The OS may release or deny it. Returning to the page requests it again when appropriate.
+- **Background alerts** requires notification permission. Enable it on HTTPS or localhost. On supported iPhones and iPads, use the installed Home Screen app. Notifications omit task names. Selecting one opens Focus Studio.
+- A service worker can display alerts when Meridian is executing. It cannot guarantee a scheduled alarm if the operating system suspends or closes the app. Timer state and cycle progress stay on this browser and are excluded from backups.
+
 ## Local data and recovery
 
-The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to IndexedDB (`meridian`, workspace schema v3). Existing v2 workspaces upgrade in place. Historical sessions keep their original dates and display times. New sessions also record a precise completion timestamp. The original localStorage value stays intact. An independent copy is kept in the database. Existing empty workspaces stay empty. Only a genuinely new installation starts with demo data. The theme also uses `meridian_theme` for the initial paint.
+The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to IndexedDB (`meridian`, workspace schema v4). Existing v2 and v3 workspaces upgrade in place, including running or paused v3 timers. Historical sessions keep their original dates and display times. New sessions also record a precise completion timestamp. The original localStorage value stays intact. An independent copy is kept in the database. Existing empty workspaces stay empty. Only a genuinely new installation starts with demo data. The theme also uses `meridian_theme` for the initial paint.
 
 - Export JSON periodically and before changing deployments. Browser storage is specific to the device, profile and origin, and can be cleared or evicted.
-- Settings accepts v1, v2 and v3 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
+- Settings accepts v1 through v4 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
 - Import, Load Demo and Start Blank require confirmation and keep one pre-replacement copy. Use **Export previous workspace** before another replacement. Start Blank keeps preferences and clears budgets and all records, including archived tasks.
 - **Clear done** archives tasks in the backup. Use Undo to bring them back immediately.
 - If a save fails, export the draft before leaving the page. Retry after freeing space. If another tab changed the workspace, export conflicting edits before reloading. Meridian does not merge whole-workspace backups.

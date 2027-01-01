@@ -1,20 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { audioEngine } from '../lib/audio';
+import { showTimerAlert } from '../lib/notifications';
+import { useWakeLock } from './useWakeLock';
 import { uid } from '../lib/dates';
 import { clockDisplay, deadline, elapsed, type TimerAction, type TimerMode } from '../lib/timer';
 import type { WorkspaceStore } from '../lib/workspaceStore';
 
 export function useFocusTimer(store: WorkspaceStore, toast: (message: string) => void) {
-  const { timer, generation, replacing, stale } = store.read();
+  const { timer, generation, replacing, stale, state } = store.read();
+  const wakeStatus = useWakeLock(state.settings.keepScreenAwake && timer.startedAtMs !== null && !stale && !replacing);
   const [now, setNow] = useState(Date.now);
   const [interruptedRun, setInterruptedRun] = useState<string | null>(null);
 
   const dispatch = useCallback((action: TimerAction, at = Date.now()) => {
     if (store.read().generation !== generation) return;
     setNow(at);
-    store.dispatchTimer(action, at, ({ message, chime }) => {
+    store.dispatchTimer(action, at, ({ message, chime, alert }) => {
       toast(message);
-      if (chime && store.read().state.settings.soundEnabled) audioEngine.chime();
+      const { timerNotifications, soundEnabled } = store.read().state.settings;
+      if (alert && timerNotifications && document.hidden) {
+        void showTimerAlert(alert, soundEnabled).then(sent => {
+          if (!sent && soundEnabled) audioEngine.chime();
+        }).catch(() => {});
+      } else if (chime && soundEnabled) audioEngine.chime();
     });
   }, [generation, store, toast]);
 
@@ -38,11 +46,14 @@ export function useFocusTimer(store: WorkspaceStore, toast: (message: string) =>
         toast('Clock changed. Timer paused. Resume or reset in Focus.');
         return;
       }
-      last = document.hidden ? undefined : { wall, monotonic };
       if (end !== null && wall >= end) {
-        dispatch({ type: 'expire' }, wall);
+        // A fresh visible observation is required. A reload, resume event or
+        // hidden callback must never launch another block of unattended work.
+        const live = last && !document.hidden && wall - last.wall <= 5000;
+        dispatch({ type: 'expire', autoFocusId: live ? uid('run') : undefined }, wall);
         return;
       }
+      last = document.hidden ? undefined : { wall, monotonic };
       setNow(wall);
       // Schedule the next display boundary. A late callback simply skips missed frames.
       const delay = end === null ? 1000 - elapsed(timer, wall) % 1000 : (end - wall) % 1000 || 1000;
@@ -65,9 +76,11 @@ export function useFocusTimer(store: WorkspaceStore, toast: (message: string) =>
   }, [timer, replacing, stale, dispatch, store, toast]);
 
   const toggle = useCallback(() => {
+    const current = store.read();
+    if (current.timer.startedAtMs === null && current.state.settings.soundEnabled) audioEngine.prepareChime();
     setInterruptedRun(null);
     dispatch({ type: 'toggle', id: uid('run') });
-  }, [dispatch]);
+  }, [dispatch, store]);
 
   const select = (mode: TimerMode, minutes?: number) => {
     if (mode === timer.mode && (minutes === undefined || minutes * 60_000 === timer.durationMs)) return;
@@ -84,6 +97,7 @@ export function useFocusTimer(store: WorkspaceStore, toast: (message: string) =>
   };
 
   return {
+    wakeStatus, completedFocus: timer.completedFocus,
     ...clockDisplay(timer, now), mode: timer.mode, linkedTaskId: timer.taskId,
     active: !!timer.runId, label: timer.label, interrupted: !!timer.runId && timer.startedAtMs === null && interruptedRun === timer.runId,
     toggle, select, link,

@@ -18,6 +18,7 @@ import { TodayView } from './views/TodayView';
 import { TasksView } from './views/TasksView';
 import { HabitsView } from './views/HabitsView';
 import { FocusView } from './views/FocusView';
+import { OPEN_FOCUS } from './lib/notifications';
 import { useFocusTimer } from './hooks/useFocusTimer';
 import { makeSession } from './lib/timer';
 import { NotesView } from './views/NotesView';
@@ -144,6 +145,22 @@ export default function App({ state, store, saveStatus }: {
     setRoute(r);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
+
+  useEffect(() => {
+    const openFocus = () => {
+      setRoute('focus');
+      window.scrollTo(0, 0);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin === location.origin && event.data?.type === OPEN_FOCUS) openFocus();
+    };
+    window.addEventListener(OPEN_FOCUS, openFocus);
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener(OPEN_FOCUS, openFocus);
+      navigator.serviceWorker?.removeEventListener('message', onMessage);
+    };
+  }, []);
 
   const openJournal = () => {
     const today = toDateKey();
@@ -331,6 +348,9 @@ export default function App({ state, store, saveStatus }: {
           <FocusView
             state={state}
             mode={timerMode}
+            completedFocus={timer.completedFocus}
+            wakeStatus={timer.wakeStatus}
+            onPreferences={patch => setState(prev => ({ ...prev, settings: { ...prev.settings, ...patch } }))}
             running={timer.running}
             active={timer.active}
             interrupted={timer.interrupted}

@@ -1,4 +1,5 @@
 import type { AppState } from '../types';
+import { DEFAULT_TIMER_PREFERENCES } from './seed';
 import { legacySchema, validateWorkspace } from './validation';
 
 export function migrateWorkspace(input: unknown): AppState {
@@ -14,8 +15,13 @@ export function migrateWorkspace(input: unknown): AppState {
     return migrateWorkspace({ ...legacy.data, version: 2, initialized: true, archivedTasks: [] });
   }
   // Historical display times lack a reliable timestamp. Leave completedAtMs absent.
-  if (input.version === 2) return validateWorkspace({ ...input, version: 3 });
-  if (input.version !== 3) throw new Error('Unsupported workspace version. Check for an app update.');
+  if (input.version === 2 || input.version === 3) {
+    if (!('settings' in input) || !input.settings || typeof input.settings !== 'object' || Array.isArray(input.settings)) {
+      throw new Error('Missing workspace settings.');
+    }
+    return validateWorkspace({ ...input, version: 4, settings: { ...DEFAULT_TIMER_PREFERENCES, ...input.settings } });
+  }
+  if (input.version !== 4) throw new Error('Unsupported workspace version. Check for an app update.');
   return validateWorkspace(input);
 }
 

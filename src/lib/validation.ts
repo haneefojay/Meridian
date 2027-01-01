@@ -34,7 +34,7 @@ const collections = {
     history: z.record(date, z.boolean()),
   })),
   focusSessions: collection(z.strictObject({
-    id, date, minutes: positive, label: text, taskId: id.nullable(), completedAt: text.optional(),
+    id, date, minutes: positive, label: text, taskId: id.nullable(), completedAt: text.optional(), completedAtMs: timestamp.optional(),
   })),
   notes: collection(z.strictObject({
     id, title: text, tag: text, pinned: z.boolean(), content: text, createdAt: timestamp, updatedAt: timestamp,
@@ -62,7 +62,7 @@ export const legacySchema = z.strictObject({
 });
 
 export const workspaceSchema = z.strictObject({
-  version: z.literal(2), initialized: z.literal(true), settings, ...collections,
+  version: z.literal(3), initialized: z.literal(true), settings, ...collections,
   archivedTasks: collection(task.extend({ status: z.literal('done') })),
 }).refine(state => {
   const active = new Set(state.tasks.map(t => t.id));
@@ -77,3 +77,14 @@ export function validateWorkspace(input: unknown): AppState {
   }
   return result.data;
 }
+
+// Runtime lives outside the portable workspace. Restoring a backup never starts a timer.
+export const timerSchema = z.strictObject({
+  mode: z.enum(['focus', 'short', 'long', 'stopwatch']),
+  durationMs: timestamp, elapsedMs: timestamp, startedAtMs: timestamp.nullable(),
+  runId: id.nullable(), taskId: id.nullable(), label: text,
+}).refine(t => {
+  if (!t.runId && (t.elapsedMs !== 0 || t.startedAtMs !== null)) return false;
+  if (t.mode === 'stopwatch') return t.durationMs === 0;
+  return t.durationMs > t.elapsedMs && (t.startedAtMs ?? 0) + t.durationMs - t.elapsedMs <= 8640000000000000;
+});

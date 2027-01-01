@@ -54,9 +54,11 @@ export function addTransaction(state: AppState, tx: Transaction): AppState {
 
 export function recordFocusSession(state: AppState, session: FocusSession): AppState {
   if (state.focusSessions.some(s => s.id === session.id)) return state;
+  const credit = (t: Task) => t.id === session.taskId ? { ...t, focusedMin: t.focusedMin + session.minutes } : t;
   return {
     ...state,
     focusSessions: [...state.focusSessions, session],
-    tasks: state.tasks.map(t => t.id === session.taskId ? { ...t, focusedMin: t.focusedMin + session.minutes } : t),
+    tasks: state.tasks.map(credit),
+    archivedTasks: state.archivedTasks.map(credit),
   };
 }

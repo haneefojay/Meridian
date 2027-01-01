@@ -4,13 +4,15 @@ import type { AppState } from '../types';
 import type { AmbientMode } from '../lib/audio';
 import { formatClock, toDateKey } from '../lib/dates';
 import { getFocusMinutes } from '../lib/metrics';
-
-export type TimerMode = 'focus' | 'short' | 'long' | 'stopwatch';
+import type { TimerMode } from '../lib/timer';
 
 interface FocusViewProps {
   state: AppState;
   mode: TimerMode;
   running: boolean;
+  active: boolean;
+  interrupted: boolean;
+  sessionLabel: string;
   remainingSec: number;
   totalSec: number;
   elapsedSec: number;
@@ -33,6 +35,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
   state,
   mode,
   running,
+  active,
+  interrupted,
+  sessionLabel,
   remainingSec,
   totalSec,
   elapsedSec,
@@ -60,8 +65,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
   const goal = state.settings.dailyFocusGoal || 120;
   const goalPct = Math.min(100, Math.round((todayMinutes / goal) * 100));
   const todaySessions = state.focusSessions.filter((s) => s.date === today).slice().reverse();
-  const openTasks = state.tasks.filter((t) => t.status !== 'done');
-  const activeTask = state.tasks.find((t) => t.id === linkedTaskId);
+  const openTasks = state.tasks.filter((t) => t.status !== 'done' || (active && t.id === linkedTaskId));
+  const activeTask = openTasks.find(t => t.id === linkedTaskId);
+  const workingLabel = active ? sessionLabel : activeTask?.title;
 
   const r = 114;
   const c = 2 * Math.PI * r;
@@ -112,22 +118,19 @@ export const FocusView: React.FC<FocusViewProps> = ({
             textAlign: 'center',
           }}
         >
-          <div className="focus-clock">{clock}</div>
+          <div role="timer" aria-label={mode === 'stopwatch' ? 'Elapsed time' : 'Time remaining'}
+            className={`focus-clock${clock.length > 5 ? ' focus-clock-long' : ''}`}>{clock}</div>
           <div
             className="truncate"
             style={{ marginTop: 10, fontSize: 12.5, color: 'var(--fg-muted)', maxWidth: '100%' }}
           >
-            {activeTask
-              ? activeTask.title
-              : mode === 'short'
-              ? 'Step back & stretch'
-              : mode === 'long'
-              ? 'Full recharge'
-              : 'One thing at a time'}
+            {mode === 'short' ? 'Step back & stretch' : mode === 'long' ? 'Full recharge'
+              : workingLabel || 'One thing at a time'}
           </div>
         </div>
       </div>
 
+      {interrupted && <p role="alert">Clock changed. Resume from the last known time or reset.</p>}
       <div className="focus-controls">
         <button type="button" className="btn btn-secondary focus-side-btn" onClick={onReset} aria-label="Reset">
           <RotateCcw size={17} />
@@ -138,9 +141,9 @@ export const FocusView: React.FC<FocusViewProps> = ({
           onClick={onToggleRun}
         >
           {running ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
-          <span>{running ? 'Pause' : 'Start'}</span>
+          <span>{running ? 'Pause' : active ? 'Resume' : 'Start'}</span>
         </button>
-        <button type="button" className="btn btn-secondary focus-done-btn" onClick={onComplete}>
+        <button type="button" className="btn btn-secondary focus-done-btn" onClick={onComplete} disabled={!active}>
           Done
         </button>
       </div>
@@ -200,8 +203,8 @@ export const FocusView: React.FC<FocusViewProps> = ({
         <section className="card focus-card">
           {renderTimerCore(false)}
           <div className="focus-task-wrap">
-            <label className="label">Working on</label>
-            <select className="select" value={linkedTaskId || ''} onChange={(e) => onSelectTask(e.target.value || null)}>
+            <label className="label" htmlFor="focus-task">Working on</label>
+            <select id="focus-task" className="select" disabled={active} value={activeTask?.id || ''} onChange={(e) => onSelectTask(e.target.value || null)}>
               <option value="">No linked task</option>
               {openTasks.map((t) => (
                 <option key={t.id} value={t.id}>{t.title}</option>

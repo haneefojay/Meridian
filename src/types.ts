@@ -42,6 +42,7 @@ export interface FocusSession {
   label: string;
   taskId: string | null;
   completedAt?: string;
+  completedAtMs?: number;
 }
 
 export interface Note {
@@ -97,7 +98,7 @@ export interface AppSettings {
 }
 
 export interface AppState {
-  version: 2;
+  version: 3;
   initialized: true;
   archivedTasks: Task[];
   settings: AppSettings;

@@ -3,14 +3,16 @@ import { Check, Copy, Download, Smartphone, Upload, X } from 'lucide-react';
 import type { AppSettings, AppState, CurrencyCode, ThemePref } from '../types';
 import { CURRENCIES, downloadFile, toDateKey } from '../lib/dates';
 import { createSyncCode, parseSyncCode } from '../lib/storage';
+import { createBlankState, createSeedState } from '../lib/seed';
+import { parseBackup } from '../lib/migrations';
+import { describeError } from '../lib/workspaceStore';
 
 interface SettingsModalProps {
   state: AppState;
   onClose: () => void;
   onUpdateSettings: (next: AppSettings) => void;
-  onReplaceState: (next: AppState, toastMsg: string) => void;
-  onResetDemo: () => void;
-  onClearBlank: () => void;
+  onReplaceState: (next: AppState) => Promise<void>;
+  getPrevious: () => Promise<AppState | undefined>;
   canInstallPwa: boolean;
   onInstallPwa: () => void;
 }
@@ -20,8 +22,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onUpdateSettings,
   onReplaceState,
-  onResetDemo,
-  onClearBlank,
+  getPrevious,
   canInstallPwa,
   onInstallPwa,
 }) => {
@@ -59,33 +60,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleApplySync = () => {
+  const replace = async (source: string, load: () => AppState | Promise<AppState>) => {
     setSyncError('');
     try {
-      const next = parseSyncCode(syncInput);
-      onReplaceState(next, 'Synced data restored');
-      setSyncInput('');
+      const next = await load();
+      const summary = [
+        `${next.tasks.length} tasks, ${next.archivedTasks.length} archived, ${next.habits.length} habits`,
+        `${next.focusSessions.length} focus sessions, ${next.notes.length} notes, ${next.goals.length} goals`,
+        `${next.transactions.length} transactions, ${Object.keys(next.budgets).length} budgets, ${Object.keys(next.checkins).length} check-ins`,
+      ].join('\n');
+      if (!window.confirm(`${source}\n${summary}\n\nReplace this workspace and stop any active timer? Only the most recent pre-replacement copy is kept locally. Export older copies first.`)) return;
+      await onReplaceState(next);
       onClose();
-    } catch {
-      setSyncError('Invalid sync code. Check that you copied the full MRD1: string.');
+    } catch (error) {
+      setSyncError(`Workspace unchanged. ${describeError(error)}`);
     }
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result)) as AppState;
-        if (!parsed || !Array.isArray(parsed.tasks)) throw new Error('Invalid');
-        onReplaceState(parsed, 'Backup imported');
-        onClose();
-      } catch {
-        setSyncError('Could not read that JSON backup file.');
-      }
-    };
-    reader.readAsText(file);
+    e.target.value = '';
+    if (file) void replace('Import JSON', async () => parseBackup(await file.text()));
+  };
+
+  const exportPrevious = async () => {
+    setSyncError('');
+    try {
+      const previous = await getPrevious();
+      if (!previous) throw new Error('No previous replacement backup is available.');
+      downloadFile('meridian-previous.json', JSON.stringify(previous, null, 2), 'application/json');
+    } catch (error) {
+      setSyncError(describeError(error));
+    }
   };
 
   return (
@@ -224,22 +230,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 value={syncInput}
                 onChange={(e) => setSyncInput(e.target.value)}
               />
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleApplySync} disabled={!syncInput.trim()}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => replace('Restore Sync Code', () => parseSyncCode(syncInput))} disabled={!syncInput.trim()}>
                 Restore
               </button>
             </div>
-            {syncError && <div style={{ fontSize: 12, color: 'var(--danger)' }}>{syncError}</div>}
+            {syncError && <div role="alert" style={{ overflowWrap: 'anywhere', fontSize: 12, color: 'var(--danger)' }}>{syncError}</div>}
 
+            <button type="button" className="btn btn-ghost btn-sm" onClick={exportPrevious}>
+              Export previous workspace
+            </button>
             <div className="grid-3" style={{ gap: 8, marginTop: 8 }}>
               <label className="btn btn-ghost btn-sm" style={{ border: '1px solid var(--border)', cursor: 'pointer' }}>
                 <Upload size={13} />
                 <span>Import JSON</span>
                 <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleImportJson} />
               </label>
-              <button type="button" className="btn btn-ghost btn-sm" style={{ border: '1px solid var(--border)' }} onClick={() => { onResetDemo(); onClose(); }}>
+              <button type="button" className="btn btn-ghost btn-sm" style={{ border: '1px solid var(--border)' }} onClick={() => replace('Load demo data', createSeedState)}>
                 Load Demo
               </button>
-              <button type="button" className="btn btn-danger btn-sm" onClick={() => { onClearBlank(); onClose(); }}>
+              <button type="button" className="btn btn-danger btn-sm" onClick={() => replace('Start blank and keep preferences', () => createBlankState(state.settings))}>
                 Start Blank
               </button>
             </div>

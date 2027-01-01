@@ -1,39 +1,7 @@
 import type { AppState, ThemePref } from '../types';
-import { createSeedState } from './seed';
+import { parseBackup } from './migrations';
 
-const STORAGE_KEY = 'meridian_pwa_state_v1';
 const THEME_KEY = 'meridian_theme';
-
-export function loadAppState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<AppState>;
-      const seed = createSeedState();
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.tasks)) {
-        return {
-          ...seed,
-          ...parsed,
-          settings: { ...seed.settings, ...(parsed.settings || {}) },
-        };
-      }
-    }
-  } catch {
-    // Fall back to fresh seed data
-  }
-  const initial = createSeedState();
-  saveAppState(initial);
-  return initial;
-}
-
-export function saveAppState(next: AppState): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    localStorage.setItem(THEME_KEY, next.settings.theme);
-  } catch {
-    // Storage quota or private mode fallback
-  }
-}
 
 export function applyTheme(pref: ThemePref): void {
   try {
@@ -62,15 +30,5 @@ export function parseSyncCode(code: string): AppState {
   const binary = atob(payload);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  const json = new TextDecoder().decode(bytes);
-  const parsed = JSON.parse(json) as Partial<AppState>;
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.tasks)) {
-    throw new Error('Invalid Meridian sync code');
-  }
-  const seed = createSeedState();
-  return {
-    ...seed,
-    ...parsed,
-    settings: { ...seed.settings, ...(parsed.settings || {}) },
-  };
+  return parseBackup(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }

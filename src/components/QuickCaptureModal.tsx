@@ -51,7 +51,7 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
       onAddNote({ title: nTitle.trim(), tag: nTag, content: nContent });
     } else {
       const amt = Number(txAmount);
-      if (!amt || amt <= 0) return;
+      if (!txDate || !Number.isFinite(amt) || amt <= 0) return;
       onAddTx({ type: txType, amount: amt, category: txCategory, date: txDate, description: txDesc.trim() });
     }
     onClose();
@@ -202,7 +202,7 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
                   </div>
                   <div>
                     <label className="label">Date</label>
-                    <input className="input" type="date" value={txDate} onChange={(e) => setTxDate(e.target.value)} />
+                    <input className="input" type="date" required value={txDate} onChange={(e) => setTxDate(e.target.value)} />
                   </div>
                 </div>
                 <div>

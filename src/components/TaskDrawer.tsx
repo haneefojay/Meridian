@@ -44,7 +44,6 @@ export const TaskDrawer: React.FC<TaskDrawerProps> = ({
                 onUpdate({
                   ...task,
                   status: task.status === 'done' ? 'todo' : 'done',
-                  completedAt: task.status === 'done' ? null : Date.now(),
                 })
               }
               aria-label="Toggle task complete"

@@ -1601,3 +1601,31 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+.storage-panel, .storage-warning, .storage-overlay {
+  padding: max(16px, env(safe-area-inset-top)) 16px 16px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.storage-panel {
+  max-width: 36rem;
+  margin: 8vh auto;
+}
+.storage-warning, .storage-overlay {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 2px solid var(--danger);
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+.storage-overlay {
+  bottom: 0;
+  max-height: none;
+  border: 0;
+}

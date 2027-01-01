@@ -31,12 +31,21 @@ npm run dev
 npm run build
 ```
 
+## Focus timing
+
+Focus, Short Break, Long Break and Flow use timestamps. Closing the page or suspending the browser does not pause a running timer. On return, a completed countdown is recorded once at its scheduled end time. Flow continues until paused or finished. A paused timer stays paused after a reload.
+
+- Choose the linked task and duration before starting. They stay fixed during the run. Reset discards the run, while Done logs elapsed work rounded to whole minutes after at least one minute. Breaks never count as work.
+- Manual entries leave the active timer alone. Edits to duration preferences apply to future runs.
+- The active timer belongs to the local browser. Backups include completed sessions only. Replacing the workspace clears the active timer.
+- Visible clock jumps can pause the timer for review. A system clock change while the page is closed cannot always be distinguished from elapsed time. A suspended page can deliver its completion chime only when execution resumes and browser audio is allowed.
+
 ## Local data and recovery
 
-The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to IndexedDB (`meridian`, workspace schema v2). The original localStorage value stays intact. An independent copy is kept in the database. Existing empty workspaces stay empty. Only a genuinely new installation starts with demo data. The theme also uses `meridian_theme` for the initial paint.
+The first launch copies a valid v1 workspace from `meridian_pwa_state_v1` to IndexedDB (`meridian`, workspace schema v3). Existing v2 workspaces upgrade in place. Historical sessions keep their original dates and display times. New sessions also record a precise completion timestamp. The original localStorage value stays intact. An independent copy is kept in the database. Existing empty workspaces stay empty. Only a genuinely new installation starts with demo data. The theme also uses `meridian_theme` for the initial paint.
 
 - Export JSON periodically and before changing deployments. Browser storage is specific to the device, profile and origin, and can be cleared or evicted.
-- Settings accepts v1 and v2 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
+- Settings accepts v1, v2 and v3 JSON and MRD1 codes. Codes are encoded, not encrypted. Keep exports private.
 - Import, Load Demo and Start Blank require confirmation and keep one pre-replacement copy. Use **Export previous workspace** before another replacement. Start Blank keeps preferences and clears budgets and all records, including archived tasks.
 - **Clear done** archives tasks in the backup. Use Undo to bring them back immediately.
 - If a save fails, export the draft before leaving the page. Retry after freeing space. If another tab changed the workspace, export conflicting edits before reloading. Meridian does not merge whole-workspace backups.

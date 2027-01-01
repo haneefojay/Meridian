@@ -13,7 +13,7 @@ describe('backup compatibility', () => {
     const original = legacyFixture();
     const json = JSON.stringify(original);
     const current = parseBackup(json);
-    expect(current).toEqual({ ...original, version: 2, initialized: true, archivedTasks: [] });
+    expect(current).toEqual({ ...original, version: 3, initialized: true, archivedTasks: [] });
     expect(migrateWorkspace(current)).toEqual(current);
     expect(JSON.stringify(original)).toBe(json);
     const legacyCode = btoa(String.fromCharCode(...new TextEncoder().encode(json)));
@@ -28,7 +28,7 @@ describe('backup compatibility', () => {
   });
 
   it.each([
-    null, [], {}, { tasks: [] }, { version: 3 }, { version: 1, tasks: null },
+    null, [], {}, { tasks: [] }, { version: 4 }, { version: 1, tasks: null },
     { ...legacyFixture(), settings: { currency: 'FAKE' } },
     { ...legacyFixture(), habits: [null] },
     { ...legacyFixture(), budgets: { Food: Infinity } },

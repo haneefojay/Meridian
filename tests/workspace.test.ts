@@ -35,11 +35,11 @@ it('retains both original copies, migrates once and preserves the authoritative 
   expect(first.current.state.settings.name).toBe('Ada 名 📝');
   expect(first.original).toBe(raw);
   expect(values.get(LEGACY_KEY)).toBe(raw);
-  expect(values.get(MARKER)).toBe('2');
-  const blank = await commitWorkspace(db, 1, createBlankState(), true);
+  expect(values.get(MARKER)).toBe('3');
+  const blank = await commitWorkspace(db, 1, createBlankState(), { replace: true });
   values.set(LEGACY_KEY, 'changed in old tab');
   expect(await initializeWorkspace(db, storage)).toEqual({ current: blank, original: raw });
-  expect(await db.get('workspace', 'previous')).toEqual(first.current);
+  expect(await db.get('workspace', 'previous')).toEqual({ revision: 1, state: first.current.state });
 });
 
 it.each(['', '{', 'null', '{"version":42}', '{"version":1,"tasks":false}'])(
@@ -57,7 +57,7 @@ it.each(['', '{', 'null', '{"version":42}', '{"version":1,"tasks":false}'])(
 it('never reseeds after a partial loss or unsupported upgrade', async () => {
   values.set(MARKER, '2');
   await expect(initializeWorkspace(db, storage)).rejects.toThrow('missing');
-  const future = { revision: 8, state: { ...createBlankState(), version: 3 as 2 } };
+  const future = { revision: 8, state: { ...createBlankState(), version: 4 as 3 } };
   await db.put('workspace', future, 'current');
   await db.put('migration', null, 'original');
   await expect(initializeWorkspace(db, storage)).rejects.toThrow();
@@ -125,4 +125,78 @@ it('reports storage errors until retry commits the latest changes', async () => 
   store.retry();
   await vi.waitFor(() => expect(store.read().status).toBe('saved'));
   expect((await db.get('workspace', 'current'))?.state.settings.name).toBe('Recovered');
+});
+
+it('upgrades existing IndexedDB v2 in place and rejects writes from older revisions', async () => {
+  const state = createSeedState();
+  await db.put('workspace', { revision: 7, state: { ...state, version: 2 as 3 } }, 'current');
+  await db.put('migration', 'legacy backup', 'original');
+  const first = await initializeWorkspace(db, storage);
+  expect(first.current).toMatchObject({ state, revision: 8 });
+  expect(first.original).toBe('legacy backup');
+  expect(await initializeWorkspace(db, storage)).toEqual(first);
+  await expect(commitWorkspace(db, 7, state)).rejects.toThrow(RevisionConflict);
+});
+
+async function openStore() {
+  const { current, original } = await initializeWorkspace(db, storage);
+  return new WorkspaceStore(db, current, original);
+}
+
+const startTimer = { type: 'toggle', id: 'single' } as const;
+const expire = { type: 'expire' } as const;
+const at = Date.now();
+
+it('arbitrates two simultaneous expirations with one task update and one completion signal', async () => {
+  const a = await openStore();
+  const before = a.read().state;
+  const feedback = vi.fn();
+  a.dispatchTimer(startTimer, at, feedback);
+  await vi.waitFor(() => expect(a.read().status).toBe('saved'));
+  const b = await openStore();
+  for (const tab of [a, b]) {
+    tab.dispatchTimer(expire, at + 1500000, feedback);
+    tab.dispatchTimer(expire, at + 1500000, feedback);
+  }
+  await vi.waitFor(() => expect([a.read().status, b.read().status]).toEqual(['saved', 'saved']));
+  expect(feedback).toHaveBeenCalledTimes(1);
+  const latest = await openStore();
+  for (const tab of [a, b, latest]) {
+    expect(tab.read().state.tasks[0].focusedMin).toBe(before.tasks[0].focusedMin + 25);
+    expect(tab.read().state.focusSessions).toHaveLength(before.focusSessions.length + 1);
+    expect(tab.read().timer.runId).toBeNull();
+  }
+});
+
+it('keeps a run recoverable and withholds feedback until the completion write succeeds', async () => {
+  const store = await openStore();
+  const feedback = vi.fn();
+  store.dispatchTimer(startTimer, at, feedback);
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  const before = await db.get('workspace', 'current');
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+    throw new DOMException('Disk full', 'QuotaExceededError');
+  });
+  store.dispatchTimer(expire, at + 1500000, feedback);
+  await vi.waitFor(() => expect(store.read().status).toBe('error'));
+  expect(await db.get('workspace', 'current')).toEqual(before);
+  expect(feedback).not.toHaveBeenCalled();
+  store.retry();
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  expect(feedback).toHaveBeenCalledOnce();
+  expect((await openStore()).read().timer.runId).toBeNull();
+});
+
+it('retains paused time alongside edits and clears only runtime on import', async () => {
+  const store = await openStore();
+  store.dispatchTimer(startTimer, at, vi.fn());
+  store.dispatchTimer(startTimer, at + 65432, vi.fn());
+  store.update(s => ({ ...s, settings: { ...s.settings, focusMinutes: 50 } }));
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  const restored = await openStore();
+  expect(restored.read().timer).toMatchObject({ durationMs: 1500000, elapsedMs: 65432, startedAtMs: null });
+  expect(restored.read().state).not.toHaveProperty('timer');
+  await restored.replace(restored.read().state);
+  expect((await openStore()).read().timer).toMatchObject({ durationMs: 3000000, runId: null });
+  expect((await db.get('workspace', 'previous'))?.timer).toBeUndefined();
 });

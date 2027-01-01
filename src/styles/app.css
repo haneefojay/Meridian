@@ -1629,3 +1629,12 @@ a {
   max-height: none;
   border: 0;
 }
+
+.focus-clock-long {
+  font-size: clamp(25px, 8vw, 35px);
+}
+
+.focus-done-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

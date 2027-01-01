@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export function createBlankState(settings = DEFAULT_SETTINGS): AppState {
   return {
-    version: 2, initialized: true, settings: { ...settings },
+    version: 3, initialized: true, settings: { ...settings },
     tasks: [], archivedTasks: [], habits: [], focusSessions: [], notes: [],
     transactions: [], budgets: {}, goals: [], checkins: {},
   };

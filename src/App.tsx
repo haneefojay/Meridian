@@ -17,7 +17,9 @@ import { ToastStack } from './components/ToastStack';
 import { TodayView } from './views/TodayView';
 import { TasksView } from './views/TasksView';
 import { HabitsView } from './views/HabitsView';
-import { FocusView, type TimerMode } from './views/FocusView';
+import { FocusView } from './views/FocusView';
+import { useFocusTimer } from './hooks/useFocusTimer';
+import { makeSession } from './lib/timer';
 import { NotesView } from './views/NotesView';
 import { FinanceView } from './views/FinanceView';
 import { GoalsView } from './views/GoalsView';
@@ -60,13 +62,6 @@ export default function App({ state, store, saveStatus }: {
   // PWA install prompt
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
-  // Focus Timer State
-  const [timerMode, setTimerMode] = useState<TimerMode>('focus');
-  const [timerRunning, setTimerRunning] = useState(false);
-  const [timerTotal, setTimerTotal] = useState(() => state.settings.focusMinutes * 60);
-  const [timerRemaining, setTimerRemaining] = useState(() => state.settings.focusMinutes * 60);
-  const [timerElapsed, setTimerElapsed] = useState(0);
-  const [linkedTaskId, setLinkedTaskId] = useState<string | null>(() => state.tasks.find((t) => t.status !== 'done')?.id || null);
   const [ambient, setAmbient] = useState<AmbientMode>('off');
   const [volume, setVolume] = useState(0.32);
 
@@ -109,63 +104,8 @@ export default function App({ state, store, saveStatus }: {
     setInstallPrompt(null);
   };
 
-  // Timer tick
-  const completeFocus = useCallback(
-    (manualMins?: number, manualLabel?: string) => {
-      setTimerRunning(false);
-      const mins =
-        manualMins ??
-        (timerMode === 'stopwatch'
-          ? Math.max(1, Math.round(timerElapsed / 60))
-          : Math.max(1, Math.round((timerTotal - timerRemaining) / 60) || Math.round(timerTotal / 60)));
-
-      if (timerMode === 'focus' || timerMode === 'stopwatch' || manualMins !== undefined) {
-        const linked = state.tasks.find((t) => t.id === linkedTaskId);
-        const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        setState((prev) => recordFocusSession(prev, {
-          id: uid('fs'),
-          date: toDateKey(),
-          minutes: mins,
-          label: manualLabel || linked?.title || 'Focus session',
-          taskId: manualMins === undefined ? linked?.id || null : null,
-          completedAt: nowStr,
-        }));
-        pushToast(`Logged ${mins}m focus session`);
-      } else {
-        pushToast('Break complete — ready when you are');
-      }
-
-      if (state.settings.soundEnabled) audioEngine.chime();
-      setTimerElapsed(0);
-      const base =
-        timerMode === 'short'
-          ? state.settings.shortBreakMinutes
-          : timerMode === 'long'
-          ? state.settings.longBreakMinutes
-          : state.settings.focusMinutes;
-      setTimerTotal(base * 60);
-      setTimerRemaining(base * 60);
-    },
-    [setState, linkedTaskId, pushToast, state.settings.focusMinutes, state.settings.longBreakMinutes, state.settings.shortBreakMinutes, state.settings.soundEnabled, state.tasks, timerElapsed, timerMode, timerRemaining, timerTotal]
-  );
-
-  useEffect(() => {
-    if (!timerRunning || replacing) return;
-    const id = window.setInterval(() => {
-      if (timerMode === 'stopwatch') {
-        setTimerElapsed((s) => s + 1);
-      } else {
-        setTimerRemaining((s) => {
-          if (s <= 1) {
-            window.setTimeout(() => completeFocus(), 0);
-            return 0;
-          }
-          return s - 1;
-        });
-      }
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [timerRunning, timerMode, completeFocus, replacing]);
+  const timer = useFocusTimer(store, pushToast);
+  const { mode: timerMode, toggle: toggleTimer } = timer;
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -190,14 +130,15 @@ export default function App({ state, store, saveStatus }: {
       if (e.key.toLowerCase() === 'n') {
         e.preventDefault();
         setQcState({ open: true, tab: 'task', status: 'todo' });
-      } else if (e.key === ' ' && route === 'focus') {
+      } else if (e.key === ' ' && route === 'focus' && tag !== 'button' && !e.repeat &&
+        !settingsOpen && !qcState.open && !cmdOpen && !drawerTaskId) {
         e.preventDefault();
-        setTimerRunning((r) => !r);
+        toggleTimer();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [route, replacing]);
+  }, [route, replacing, toggleTimer, settingsOpen, qcState.open, cmdOpen, drawerTaskId]);
 
   const navigate = (r: RouteId) => {
     setRoute(r);
@@ -237,29 +178,6 @@ export default function App({ state, store, saveStatus }: {
     const next = order[(order.indexOf(state.settings.theme) + 1) % order.length];
     setState((prev) => ({ ...prev, settings: { ...prev.settings, theme: next } }));
     pushToast(`Theme: ${next.charAt(0).toUpperCase() + next.slice(1)}`);
-  };
-
-  const changeTimerMode = (m: TimerMode) => {
-    setTimerRunning(false);
-    setTimerMode(m);
-    if (m === 'stopwatch') {
-      setTimerElapsed(0);
-    } else {
-      const mins =
-        m === 'short'
-          ? state.settings.shortBreakMinutes
-          : m === 'long'
-          ? state.settings.longBreakMinutes
-          : state.settings.focusMinutes;
-      setTimerTotal(mins * 60);
-      setTimerRemaining(mins * 60);
-    }
-  };
-
-  const resetTimer = () => {
-    setTimerRunning(false);
-    if (timerMode === 'stopwatch') setTimerElapsed(0);
-    else setTimerRemaining(timerTotal);
   };
 
   const toggleTask = (id: string) => {
@@ -304,8 +222,8 @@ export default function App({ state, store, saveStatus }: {
         onOpenSettings={() => setSettingsOpen(true)}
         canInstallPwa={!!installPrompt}
         onInstallPwa={handleInstallPwa}
-        timerRunning={timerRunning}
-        timerSeconds={timerMode === 'stopwatch' ? timerElapsed : timerRemaining}
+        timerRunning={timer.running}
+        timerSeconds={timerMode === 'stopwatch' ? timer.elapsedSec : timer.remainingSec}
         timerModeLabel={timerModeLabel}
       />
 
@@ -340,7 +258,7 @@ export default function App({ state, store, saveStatus }: {
             onToggleTask={toggleTask}
             onOpenTask={(id) => setDrawerTaskId(id)}
             onFocusTask={(id) => {
-              setLinkedTaskId(id);
+              timer.link(id);
               navigate('focus');
             }}
             onToggleHabit={toggleHabit}
@@ -372,7 +290,7 @@ export default function App({ state, store, saveStatus }: {
             }
             onOpenTask={(id) => setDrawerTaskId(id)}
             onFocusTask={(id) => {
-              setLinkedTaskId(id);
+              timer.link(id);
               navigate('focus');
             }}
             onMoveStatus={(id, status) => setState(prev => updateTask(prev, id, { status }))}
@@ -413,22 +331,22 @@ export default function App({ state, store, saveStatus }: {
           <FocusView
             state={state}
             mode={timerMode}
-            running={timerRunning}
-            remainingSec={timerRemaining}
-            totalSec={timerTotal}
-            elapsedSec={timerElapsed}
-            linkedTaskId={linkedTaskId}
+            running={timer.running}
+            active={timer.active}
+            interrupted={timer.interrupted}
+            sessionLabel={timer.label}
+            remainingSec={timer.remainingSec}
+            totalSec={timer.totalSec}
+            elapsedSec={timer.elapsedSec}
+            linkedTaskId={timer.linkedTaskId}
             ambient={ambient}
             volume={volume}
-            onChangeMode={changeTimerMode}
-            onPreset={(mins) => {
-              setTimerTotal(mins * 60);
-              setTimerRemaining(mins * 60);
-            }}
-            onToggleRun={() => setTimerRunning((r) => !r)}
-            onReset={resetTimer}
-            onComplete={() => completeFocus()}
-            onSelectTask={setLinkedTaskId}
+            onChangeMode={timer.select}
+            onPreset={minutes => timer.select('focus', minutes)}
+            onToggleRun={toggleTimer}
+            onReset={timer.reset}
+            onComplete={timer.finish}
+            onSelectTask={timer.link}
             onChangeAmbient={(m) => {
               setAmbient(m);
               audioEngine.setMode(m, volume);
@@ -437,7 +355,11 @@ export default function App({ state, store, saveStatus }: {
               setVolume(v);
               audioEngine.setVolume(v);
             }}
-            onLogManual={(label, mins) => completeFocus(mins, label)}
+            onLogManual={(label, mins) => {
+              const session = makeSession(uid('fs'), mins, label, null, Date.now());
+              setState(prev => recordFocusSession(prev, session));
+              pushToast(`Logged ${mins}m focus session`);
+            }}
             onTestChime={() => audioEngine.chime()}
           />
         )}
@@ -593,7 +515,7 @@ export default function App({ state, store, saveStatus }: {
           onUpdate={next => setState(prev => updateTask(prev, next.id, next))}
           onDelete={deleteTask}
           onFocus={(id) => {
-            setLinkedTaskId(id);
+            timer.link(id);
             setDrawerTaskId(null);
             navigate('focus');
           }}
@@ -606,10 +528,6 @@ export default function App({ state, store, saveStatus }: {
           onClose={() => setSettingsOpen(false)}
           onUpdateSettings={(nextSettings: AppSettings) => {
             setState((prev) => ({ ...prev, settings: nextSettings }));
-            if (!timerRunning && timerMode === 'focus') {
-              setTimerTotal(nextSettings.focusMinutes * 60);
-              setTimerRemaining(nextSettings.focusMinutes * 60);
-            }
             pushToast('Preferences updated');
           }}
           onReplaceState={store.replace}

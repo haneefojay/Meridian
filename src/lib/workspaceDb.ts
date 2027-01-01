@@ -1,8 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { AppState } from '../types';
-import { parseBackup } from './migrations';
+import type { TimerRuntime } from './timer';
+import { migrateWorkspace, parseBackup } from './migrations';
 import { createSeedState } from './seed';
-import { validateWorkspace } from './validation';
+import { timerSchema, validateWorkspace } from './validation';
 
 export const LEGACY_KEY = 'meridian_pwa_state_v1';
 export const MARKER = 'meridian_indexeddb_initialized';
@@ -10,6 +11,9 @@ export const DB_NAME = 'meridian';
 
 export interface Snapshot {
   revision: number;
+  // Unchanged for timer-only commits, so clean tabs can follow the same run.
+  editRevision?: number;
+  timer?: TimerRuntime;
   state: AppState;
 }
 
@@ -38,11 +42,18 @@ export class RevisionConflict extends Error {
   }
 }
 
-function checked(snapshot: Snapshot): Snapshot {
+export function checked(snapshot: Snapshot): Snapshot {
   if (!Number.isSafeInteger(snapshot?.revision) || snapshot.revision < 1) {
     throw new Error('Invalid workspace revision.');
   }
-  return { revision: snapshot.revision, state: validateWorkspace(snapshot.state) };
+  const { revision, editRevision = revision, timer } = snapshot;
+  if (!Number.isSafeInteger(editRevision) || editRevision < 1 || editRevision > revision) {
+    throw new Error('Invalid edit revision.');
+  }
+  return {
+    revision, editRevision, state: validateWorkspace(snapshot.state),
+    timer: timer === undefined ? undefined : timerSchema.parse(timer),
+  };
 }
 
 // Serializing first-open checks with the write also covers concurrent first loads.
@@ -59,7 +70,7 @@ export async function initializeWorkspace(db: WorkspaceDB, storage: Pick<Storage
       }
       original = storage.getItem(LEGACY_KEY);
       const state = original === null ? validateWorkspace(createSeedState()) : parseBackup(original);
-      snapshot = { revision: 1, state };
+      snapshot = { revision: 1, editRevision: 1, state };
       await migration.add(original, 'original');
       await workspace.add(snapshot, 'current');
       const copy = await workspace.get('current');
@@ -68,10 +79,21 @@ export async function initializeWorkspace(db: WorkspaceDB, storage: Pick<Storage
       }
     }
     if (original === undefined) throw new Error('Missing migration record.');
+    if (snapshot.state?.version !== 3) {
+      if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision < 1) {
+        throw new Error('Invalid workspace revision.');
+      }
+      // Bump the revision to fence off any old v2 clients still editing this workspace.
+      const revision = snapshot.revision + 1;
+      snapshot = { revision, editRevision: revision, state: migrateWorkspace(snapshot.state) };
+      await workspace.put(snapshot, 'current');
+      const copy = await workspace.get('current');
+      if (JSON.stringify(copy) !== JSON.stringify(snapshot)) throw new Error('Could not verify v3 migration.');
+    }
     const current = checked(snapshot);
     await tx.done;
     // The database is authoritative even if the small loss-detection marker is blocked.
-    try { storage.setItem(MARKER, '2'); } catch { /* Storage can be full or read-only. */ }
+    try { storage.setItem(MARKER, '3'); } catch { /* Storage can be full or read-only. */ }
     return { current, original };
   } catch (error) {
     try { tx.abort(); } catch { /* May already be aborted by IndexedDB. */ }
@@ -80,7 +102,8 @@ export async function initializeWorkspace(db: WorkspaceDB, storage: Pick<Storage
   }
 }
 
-export async function commitWorkspace(db: WorkspaceDB, expected: number, next: AppState, replace = false) {
+export async function commitWorkspace(db: WorkspaceDB, expected: number, next: AppState,
+  options: { replace?: boolean; timer?: TimerRuntime; timerOnly?: boolean } = {}) {
   const state = validateWorkspace(next);
   const tx = db.transaction('workspace', 'readwrite');
   try {
@@ -90,8 +113,15 @@ export async function commitWorkspace(db: WorkspaceDB, expected: number, next: A
       throw new Error('Incompatible workspace. Reload Meridian.');
     }
     const verified = checked(current);
-    if (replace) await tx.store.put(verified, 'previous');
-    const snapshot = { revision: expected + 1, state };
+    if (options.replace) {
+      await tx.store.put({ revision: expected, state: verified.state }, 'previous');
+    }
+    const revision = expected + 1;
+    const snapshot: Snapshot = {
+      revision, state,
+      editRevision: options.timerOnly ? verified.editRevision : revision,
+      timer: options.replace ? undefined : timerSchema.optional().parse(options.timer ?? verified.timer),
+    };
     await tx.store.put(snapshot, 'current');
     await tx.done;
     return snapshot;

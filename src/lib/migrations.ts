@@ -11,9 +11,11 @@ export function migrateWorkspace(input: unknown): AppState {
       const issue = legacy.error.issues[0];
       throw new Error(`Invalid v1 backup at ${issue.path.join('.') || 'root'}: ${issue.message}`);
     }
-    return validateWorkspace({ ...legacy.data, version: 2, initialized: true, archivedTasks: [] });
+    return migrateWorkspace({ ...legacy.data, version: 2, initialized: true, archivedTasks: [] });
   }
-  if (input.version !== 2) throw new Error('Unsupported workspace version. Check for an app update.');
+  // Historical display times lack a reliable timestamp. Leave completedAtMs absent.
+  if (input.version === 2) return validateWorkspace({ ...input, version: 3 });
+  if (input.version !== 3) throw new Error('Unsupported workspace version. Check for an app update.');
   return validateWorkspace(input);
 }
 

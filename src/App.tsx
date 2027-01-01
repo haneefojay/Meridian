@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AppState, RouteId, TaskStatus, ThemePref, ToastItem } from './types';
 import { formatShortDate, toDateKey, uid } from './lib/dates';
-import { loadAppState, saveAppState, applyTheme } from './lib/storage';
-import { createSeedState } from './lib/seed';
+import { applyTheme } from './lib/storage';
+import type { WorkspaceStore } from './lib/workspaceStore';
+import {
+  addTransaction, adjustManualGoalProgress, archiveCompletedTasks, recordFocusSession,
+  restoreTasks, setTaskStatus, toggleHabitDay, updateTask,
+} from './lib/actions';
 import { audioEngine, type AmbientMode } from './lib/audio';
 import { AppShellNav } from './components/Sidebar';
 import { CommandPalette } from './components/CommandPalette';
@@ -25,14 +29,22 @@ interface BeforeInstallPromptEvent extends Event {
 
 const VALID_ROUTES: RouteId[] = ['today', 'tasks', 'habits', 'focus', 'notes', 'finance', 'goals'];
 
-export default function App() {
-  const [state, setState] = useState<AppState>(() => loadAppState());
+export default function App({ state, store, saveStatus }: {
+  state: AppState;
+  store: WorkspaceStore;
+  saveStatus: 'saved' | 'saving' | 'error';
+}) {
+  // Ignore callbacks queued by the pre-import workspace, including timer completions.
+  const { generation, replacing } = store.read();
+  const setState = useCallback((action: (current: AppState) => AppState) => {
+    if (store.read().generation === generation) store.update(action);
+  }, [generation, store]);
+  useEffect(() => () => audioEngine.stop(), []);
+
   const [route, setRoute] = useState<RouteId>(() => {
     const param = new URLSearchParams(window.location.search).get('view') as RouteId | null;
     return param && VALID_ROUTES.includes(param) ? param : 'today';
   });
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving'>('saved');
-
   // Overlays
   const [cmdOpen, setCmdOpen] = useState(false);
   const [qcState, setQcState] = useState<{ open: boolean; tab: 'task' | 'note' | 'expense'; status: TaskStatus }>({
@@ -58,8 +70,6 @@ export default function App() {
   const [ambient, setAmbient] = useState<AmbientMode>('off');
   const [volume, setVolume] = useState(0.32);
 
-  const saveTimeoutRef = useRef<number | null>(null);
-
   const pushToast = useCallback((message: string, opts?: { tone?: ToastItem['tone']; onUndo?: () => void }) => {
     const id = uid('toast');
     setToasts((prev) => [...prev.slice(-3), { id, message, tone: opts?.tone, onUndo: opts?.onUndo }]);
@@ -67,20 +77,6 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, opts?.onUndo ? 4800 : 2600);
   }, []);
-
-  // Persist state on change
-  const isFirstRenderRef = useRef(true);
-  useEffect(() => {
-    saveAppState(state);
-    if (isFirstRenderRef.current) {
-      isFirstRenderRef.current = false;
-      return;
-    }
-    if (saveTimeoutRef.current) window.clearTimeout(saveTimeoutRef.current);
-    const startId = window.setTimeout(() => setSaveStatus('saving'), 0);
-    saveTimeoutRef.current = window.setTimeout(() => setSaveStatus('saved'), 380);
-    return () => window.clearTimeout(startId);
-  }, [state]);
 
   // Apply theme & listen to system scheme
   useEffect(() => {
@@ -126,23 +122,13 @@ export default function App() {
       if (timerMode === 'focus' || timerMode === 'stopwatch' || manualMins !== undefined) {
         const linked = state.tasks.find((t) => t.id === linkedTaskId);
         const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        setState((prev) => ({
-          ...prev,
-          focusSessions: [
-            ...prev.focusSessions,
-            {
-              id: uid('fs'),
-              date: toDateKey(),
-              minutes: mins,
-              label: manualLabel || linked?.title || 'Focus session',
-              taskId: manualMins === undefined ? linked?.id || null : null,
-              completedAt: nowStr,
-            },
-          ],
-          tasks:
-            manualMins === undefined && linked
-              ? prev.tasks.map((t) => (t.id === linked.id ? { ...t, focusedMin: (t.focusedMin || 0) + mins } : t))
-              : prev.tasks,
+        setState((prev) => recordFocusSession(prev, {
+          id: uid('fs'),
+          date: toDateKey(),
+          minutes: mins,
+          label: manualLabel || linked?.title || 'Focus session',
+          taskId: manualMins === undefined ? linked?.id || null : null,
+          completedAt: nowStr,
         }));
         pushToast(`Logged ${mins}m focus session`);
       } else {
@@ -160,11 +146,11 @@ export default function App() {
       setTimerTotal(base * 60);
       setTimerRemaining(base * 60);
     },
-    [linkedTaskId, pushToast, state.settings.focusMinutes, state.settings.longBreakMinutes, state.settings.shortBreakMinutes, state.settings.soundEnabled, state.tasks, timerElapsed, timerMode, timerRemaining, timerTotal]
+    [setState, linkedTaskId, pushToast, state.settings.focusMinutes, state.settings.longBreakMinutes, state.settings.shortBreakMinutes, state.settings.soundEnabled, state.tasks, timerElapsed, timerMode, timerRemaining, timerTotal]
   );
 
   useEffect(() => {
-    if (!timerRunning) return;
+    if (!timerRunning || replacing) return;
     const id = window.setInterval(() => {
       if (timerMode === 'stopwatch') {
         setTimerElapsed((s) => s + 1);
@@ -179,11 +165,12 @@ export default function App() {
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, timerMode, completeFocus]);
+  }, [timerRunning, timerMode, completeFocus, replacing]);
 
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (replacing) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement as HTMLElement | null)?.isContentEditable;
 
@@ -210,7 +197,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [route]);
+  }, [route, replacing]);
 
   const navigate = (r: RouteId) => {
     setRoute(r);
@@ -276,19 +263,13 @@ export default function App() {
   };
 
   const toggleTask = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              status: t.status === 'done' ? 'todo' : 'done',
-              completedAt: t.status === 'done' ? null : Date.now(),
-            }
-          : t
-      ),
-    }));
+    setState(prev => {
+      const task = prev.tasks.find(t => t.id === id);
+      return task ? updateTask(prev, id, { status: task.status === 'done' ? 'todo' : 'done' }) : prev;
+    });
   };
+
+  const toggleHabit = (id: string, day: string) => setState(prev => toggleHabitDay(prev, id, day));
 
   const deleteTask = (id: string) => {
     const target = state.tasks.find((t) => t.id === id);
@@ -308,7 +289,7 @@ export default function App() {
     timerMode === 'short' ? 'Short break' : timerMode === 'long' ? 'Long break' : timerMode === 'stopwatch' ? 'Flow' : 'Focus';
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" inert={replacing}>
       <AppShellNav
         route={route}
         onNavigate={navigate}
@@ -362,14 +343,7 @@ export default function App() {
               setLinkedTaskId(id);
               navigate('focus');
             }}
-            onToggleHabit={(hid, dk) =>
-              setState((prev) => ({
-                ...prev,
-                habits: prev.habits.map((h) =>
-                  h.id === hid ? { ...h, history: { ...h.history, [dk]: !h.history[dk] } } : h
-                ),
-              }))
-            }
+            onToggleHabit={toggleHabit}
             onUpdateCheckin={(patch) =>
               setState((prev) => ({
                 ...prev,
@@ -401,17 +375,12 @@ export default function App() {
               setLinkedTaskId(id);
               navigate('focus');
             }}
-            onMoveStatus={(id, status) =>
-              setState((prev) => ({
-                ...prev,
-                tasks: prev.tasks.map((t) => (t.id === id ? { ...t, status } : t)),
-              }))
-            }
+            onMoveStatus={(id, status) => setState(prev => updateTask(prev, id, { status }))}
             onClearDone={() => {
-              const removed = state.tasks.filter((t) => t.status === 'done');
-              setState((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => t.status !== 'done') }));
-              pushToast(`Cleared ${removed.length} completed`, {
-                onUndo: () => setState((prev) => ({ ...prev, tasks: [...prev.tasks, ...removed] })),
+              const ids = new Set(state.tasks.filter(t => t.status === 'done').map(t => t.id));
+              setState(archiveCompletedTasks);
+              pushToast(`Archived ${ids.size} completed`, {
+                onUndo: () => setState(prev => restoreTasks(prev, ids)),
               });
             }}
             onOpenNewTask={(st = 'todo') => setQcState({ open: true, tab: 'task', status: st })}
@@ -421,14 +390,7 @@ export default function App() {
         {route === 'habits' && (
           <HabitsView
             habits={state.habits}
-            onToggleHabit={(hid, dk) =>
-              setState((prev) => ({
-                ...prev,
-                habits: prev.habits.map((h) =>
-                  h.id === hid ? { ...h, history: { ...h.history, [dk]: !h.history[dk] } } : h
-                ),
-              }))
-            }
+            onToggleHabit={toggleHabit}
             onAddHabit={(d) => {
               setState((prev) => ({
                 ...prev,
@@ -548,12 +510,7 @@ export default function App() {
               setState((prev) => ({ ...prev, goals: [{ ...g, id: uid('g') }, ...prev.goals] }));
               pushToast('Goal created');
             }}
-            onStepGoal={(id, delta) =>
-              setState((prev) => ({
-                ...prev,
-                goals: prev.goals.map((g) => (g.id === id ? { ...g, current: Math.max(0, g.current + delta) } : g)),
-              }))
-            }
+            onStepGoal={(id, delta) => setState(prev => adjustManualGoalProgress(prev, id, delta))}
             onToggleMilestone={(gid, mid) =>
               setState((prev) => ({
                 ...prev,
@@ -604,7 +561,10 @@ export default function App() {
             setState((prev) => ({
               ...prev,
               tasks: [
-                { id: uid('t'), ...d, notes: '', estimateMin: 30, focusedMin: 0, starred: false, subtasks: [], createdAt: Date.now() },
+                setTaskStatus({
+                  id: uid('t'), ...d, status: 'todo', notes: '', estimateMin: 30,
+                  focusedMin: 0, starred: false, subtasks: [], createdAt: Date.now(),
+                }, d.status),
                 ...prev.tasks,
               ],
             }));
@@ -617,13 +577,10 @@ export default function App() {
               notes: [{ id, ...d, pinned: false, createdAt: Date.now(), updatedAt: Date.now() }, ...prev.notes],
             }));
             setActiveNoteId(id);
-            pushToast('Note saved');
+            pushToast('Note added');
           }}
           onAddTx={(d) => {
-            setState((prev) => ({
-              ...prev,
-              transactions: [{ id: uid('tx'), ...d }, ...prev.transactions],
-            }));
+            setState(prev => addTransaction(prev, { id: uid('tx'), ...d }));
             pushToast(d.type === 'income' ? 'Income recorded' : 'Expense recorded');
           }}
         />
@@ -633,9 +590,7 @@ export default function App() {
         <TaskDrawer
           task={drawerTask}
           onClose={() => setDrawerTaskId(null)}
-          onUpdate={(next) =>
-            setState((prev) => ({ ...prev, tasks: prev.tasks.map((t) => (t.id === next.id ? next : t)) }))
-          }
+          onUpdate={next => setState(prev => updateTask(prev, next.id, next))}
           onDelete={deleteTask}
           onFocus={(id) => {
             setLinkedTaskId(id);
@@ -655,33 +610,10 @@ export default function App() {
               setTimerTotal(nextSettings.focusMinutes * 60);
               setTimerRemaining(nextSettings.focusMinutes * 60);
             }
-            pushToast('Preferences saved');
+            pushToast('Preferences updated');
           }}
-          onReplaceState={(next, msg) => {
-            setState(next);
-            setActiveNoteId(next.notes[0]?.id || null);
-            pushToast(msg);
-          }}
-          onResetDemo={() => {
-            const seed = createSeedState();
-            setState(seed);
-            setActiveNoteId(seed.notes[0]?.id || null);
-            pushToast('Demo workspace restored');
-          }}
-          onClearBlank={() => {
-            setState((prev) => ({
-              ...prev,
-              tasks: [],
-              habits: [],
-              focusSessions: [],
-              notes: [],
-              transactions: [],
-              goals: [],
-              checkins: {},
-            }));
-            setActiveNoteId(null);
-            pushToast('Cleared to blank workspace');
-          }}
+          onReplaceState={store.replace}
+          getPrevious={async () => (await store.db.get('workspace', 'previous'))?.state}
           canInstallPwa={!!installPrompt}
           onInstallPwa={handleInstallPwa}
         />

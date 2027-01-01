@@ -97,7 +97,9 @@ export interface AppSettings {
 }
 
 export interface AppState {
-  version: number;
+  version: 2;
+  initialized: true;
+  archivedTasks: Task[];
   settings: AppSettings;
   tasks: Task[];
   habits: Habit[];

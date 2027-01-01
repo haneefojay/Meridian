@@ -1,5 +1,24 @@
-import type { AppState } from '../types';
+import type { AppSettings, AppState } from '../types';
 import { addDays, formatShortDate, shiftMonthKey, toDateKey, toMonthKey } from './dates';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  name: 'Friend',
+  currency: 'NGN',
+  dailyFocusGoal: 120,
+  focusMinutes: 25,
+  shortBreakMinutes: 5,
+  longBreakMinutes: 15,
+  soundEnabled: true,
+  theme: 'system',
+};
+
+export function createBlankState(settings = DEFAULT_SETTINGS): AppState {
+  return {
+    version: 2, initialized: true, settings: { ...settings },
+    tasks: [], archivedTasks: [], habits: [], focusSessions: [], notes: [],
+    transactions: [], budgets: {}, goals: [], checkins: {},
+  };
+}
 
 export function createSeedState(): AppState {
   const today = toDateKey();
@@ -47,17 +66,7 @@ export function createSeedState(): AppState {
   });
 
   return {
-    version: 1,
-    settings: {
-      name: 'Friend',
-      currency: 'NGN',
-      dailyFocusGoal: 120,
-      focusMinutes: 25,
-      shortBreakMinutes: 5,
-      longBreakMinutes: 15,
-      soundEnabled: true,
-      theme: 'system',
-    },
+    ...createBlankState(),
     tasks: [
       {
         id: 't1',

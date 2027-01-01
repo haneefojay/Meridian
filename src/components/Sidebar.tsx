@@ -25,7 +25,7 @@ interface SidebarProps {
   userName: string;
   openTasksCount: number;
   pendingHabitsCount: number;
-  saveStatus: 'saved' | 'saving';
+  saveStatus: 'saved' | 'saving' | 'error';
   theme: ThemePref;
   onCycleTheme: () => void;
   onOpenCommand: () => void;
@@ -205,7 +205,7 @@ export const AppShellNav: React.FC<SidebarProps> = ({
           <div className="sidebar-footer-row">
             <span className="save-status">
               <span className={`save-dot ${saveStatus === 'saving' ? 'saving' : ''}`} />
-              <span>{saveStatus === 'saving' ? 'Saving…' : 'Offline ready'}</span>
+              <span>{saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Not saved' : 'Saved locally'}</span>
             </span>
             <div className="row" style={{ gap: 2 }}>
               <button

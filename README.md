@@ -13,7 +13,7 @@ A calm, offline-first Progressive Web App for daily planning, tasks, habits, dee
   3. **Habits** — 7-day tactile check-off matrix, streaks, best streaks, 30-day rate, and 12-week consistency heatmap
   4. **Focus Studio** — Breathing SVG timer, Zen fullscreen mode, Flow stopwatch, offline Web Audio ambient soundscapes (`Soft Rain`, `Brown Noise`, `Warm Hum`), and task linkage
   5. **Notes** — Markdown studio (`Edit` / `Preview` / `Split`), formatting bar, clickable checklists in preview, daily journal shortcut, and `.md` export
-  6. **Finance** — Interactive HiDPI `<canvas>` 6-month cashflow & spending donut charts, inline-editable category budgets, searchable ledger, and CSV export
+  6. **Finance** — Interactive HiDPI `<canvas>` 6-month cashflow & spending donut charts, inline-editable category budgets, recurring bills and income, a searchable ledger, and CSV export
   7. **Goals** — Life Area Balance strip, milestone checklists, and quick progress steppers
 
 ## Keyboard Shortcuts
@@ -58,9 +58,18 @@ Open **Timer preferences** in Focus Studio or Settings. Focus Studio saves switc
 - **Tasks → Recurring** lists schedules even before their first due date. Select one to skip the next date, pause, resume, edit or permanently end the series. **Skip this task** in the inspector removes just that occurrence and offers Undo.
 - **Clear done** moves completed tasks to **Tasks → Archive**. Search or filter the archive and use **Restore** to return a task to the list with its completion date intact.
 
+## Recurring bills and income
+
+- Use **Quick Capture → Money** or **Finance → Add Entry** and choose an expense or income. Leave **Repeat** off for a single entry. **Finance → Recurring → New schedule** starts with a monthly rule.
+- Review the scheduled dates and the total due through today. A past start date can add several entries. Meridian asks before adding missed dates or automatically posting an amount due now.
+- By default, each due entry waits in **Finance → Recurring**. Choose **Confirm payment** or **Confirm receipt** and enter the actual amount and date. The transaction counts toward that month's totals, budgets and CSV. **Post automatically when due** uses the scheduled amount and date instead. Meridian only records ledger entries and never transfers money.
+- **Recurring** also shows projected entries for the next 30 days. Open a schedule to skip the next date, pause, resume, change future entries or permanently end it. Existing transactions and pending entries keep their original details.
+- Use **Transactions** to edit or delete a single posting. Skipping a pending entry or deleting a transaction offers **Undo**. Skipped and deleted dates stay excluded after a reload or backup restore.
+- Enter positive amounts with up to two decimal places. Existing amounts retain their precision. The workspace currency controls the display label for all entries and schedules. Changing it leaves the amounts unchanged.
+
 ## Shared recurrence engine
 
-Schema v5 adds recurring series, skipped dates and pending payments to JSON and MRD1 backups. Older workspaces start with empty collections. Existing tasks and transactions stay independent. The finance schedule editor is planned separately.
+Schema v5 adds recurring series, skipped dates and pending payments to JSON and MRD1 backups. Older workspaces start with empty collections. Existing tasks and transactions stay independent.
 
 - Daily, Monday–Friday, weekly and monthly rules follow local calendar dates. Weekly rules use the starting weekday. Monthly rules use the original day, clamped to the end of shorter months. The end date is inclusive.
 - Opening Meridian, restoring a backup, returning to the app or crossing local midnight catches up missed entries through today. Each batch saves up to 128 scheduled dates with the next due dates in one IndexedDB transaction. Interrupted catch-up resumes from the last saved batch. While the app is closed, no background service posts transactions.

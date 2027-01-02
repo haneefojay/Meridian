@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import type { AppState, Habit, TaskPriority } from '../types';
 import { addDays, toDateKey } from './dates';
 
@@ -42,18 +43,22 @@ export function getFocusMinutes(state: AppState, dateKey: string): number {
 
 export function getMonthFinance(state: AppState, monthKey: string) {
   const txs = state.transactions.filter((t) => t.date && t.date.startsWith(monthKey));
-  let income = 0;
-  let expense = 0;
-  const byCategory: Record<string, number> = {};
+  let incoming = new Decimal(0);
+  let outgoing = new Decimal(0);
+  const categories = new Map<string, Decimal>();
   for (const t of txs) {
-    const amt = Number(t.amount) || 0;
-    if (t.type === 'income') income += amt;
+    if (t.type === 'income') incoming = incoming.plus(t.amount);
     else {
-      expense += amt;
-      byCategory[t.category] = (byCategory[t.category] || 0) + amt;
+      outgoing = outgoing.plus(t.amount);
+      categories.set(t.category, (categories.get(t.category) ?? new Decimal(0)).plus(t.amount));
     }
   }
-  const net = income - expense;
+  const byCategory: Record<string, number> = Object.fromEntries(
+    Array.from(categories, ([key, amount]) => [key, amount.toNumber()])
+  );
+  const income = incoming.toNumber();
+  const expense = outgoing.toNumber();
+  const net = incoming.minus(outgoing).toNumber();
   const savingsRate = income > 0 ? Math.round((net / income) * 100) : 0;
   return { income, expense, net, savingsRate, byCategory, count: txs.length };
 }

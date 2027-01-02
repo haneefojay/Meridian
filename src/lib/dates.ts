@@ -89,8 +89,8 @@ export function formatMoney(amount: number, currency: CurrencyCode, signed = fal
   const cfg = CURRENCIES[currency] || CURRENCIES.NGN;
   const abs = Math.abs(Number(amount) || 0);
   const formatted = abs.toLocaleString(undefined, {
-    minimumFractionDigits: cfg.decimals,
-    maximumFractionDigits: cfg.decimals,
+    minimumFractionDigits: Number.isInteger(abs) ? cfg.decimals : 2,
+    maximumFractionDigits: 20,
   });
   if (amount < 0) return `-${cfg.symbol}${formatted}`;
   if (signed && amount > 0) return `+${cfg.symbol}${formatted}`;

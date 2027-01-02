@@ -12,6 +12,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "decimal.js": "^10.6.0",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",

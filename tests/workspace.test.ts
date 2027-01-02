@@ -8,7 +8,7 @@ import {
 import { WorkspaceStore } from '../src/lib/workspaceStore';
 import { createBlankState, createSeedState } from '../src/lib/seed';
 import { addDays, toDateKey } from '../src/lib/dates';
-import { BATCH_SIZE, createSeries } from '../src/lib/recurrenceActions';
+import { BATCH_SIZE, confirmBill, createSeries } from '../src/lib/recurrenceActions';
 import { billSource, legacyFixture, previousWorkspace, taskSource } from './fixtures';
 
 let db: WorkspaceDB;
@@ -282,6 +282,38 @@ it('generates on creation and replacement and keeps the pre-import backup', asyn
   const snapshot = await db.get('workspace', 'current');
   store.catchUp();
   expect(await db.get('workspace', 'current')).toEqual(snapshot);
+});
+
+it('persists only one confirmation when two tabs record the same bill', async () => {
+  const a = await openStore();
+  await a.replace({ ...createBlankState(), recurrenceSeries: [createSeries('bill', dailyRule, billSource, at)] });
+  const b = await openStore();
+  const occurrence = a.read().state.pendingBills[0].occurrence;
+  for (const tab of [a, b]) {
+    tab.update(s => confirmBill(s, occurrence.occurrenceKey, { amount: 99.99, date: toDateKey() }, Date.now()));
+  }
+  await vi.waitFor(() => expect([a.read().status, b.read().status].sort()).toEqual(['error', 'saved']));
+  const latest = (await openStore()).read().state;
+  expect(latest.pendingBills).toEqual([]);
+  expect(latest.transactions).toMatchObject([{ occurrence, amount: 99.99 }]);
+});
+
+it('retains the pending bill on a failed save and posts exactly once after retry', async () => {
+  const store = await openStore();
+  await store.replace({ ...createBlankState(), recurrenceSeries: [createSeries('bill', dailyRule, billSource, at)] });
+  const before = store.read().state;
+  const occurrence = before.pendingBills[0].occurrence;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+    throw new DOMException('Disk full', 'QuotaExceededError');
+  });
+  store.update(s => confirmBill(s, occurrence.occurrenceKey, { amount: 10.01, date: toDateKey() }, Date.now()));
+  await vi.waitFor(() => expect(store.read().status).toBe('error'));
+  expect((await db.get('workspace', 'current'))?.state).toEqual(before);
+  store.retry();
+  await vi.waitFor(() => expect(store.read().status).toBe('saved'));
+  const latest = (await openStore()).read().state;
+  expect(latest.pendingBills).toEqual([]);
+  expect(latest.transactions).toMatchObject([{ occurrence, amount: 10.01 }]);
 });
 
 it('rolls back a failed batch and resumes after reopening without losing history or the timer', async () => {

@@ -24,7 +24,7 @@ export function schedulePreview(draft: ScheduleDraft, editing = false, used?: Se
     if (!used?.has(date)) dates.push(date);
     date = dueAfter(rule, date);
   }
-  if (!dates.length) return invalid('No tasks fall within this schedule. Adjust the dates or repeat option.');
+  if (!dates.length) return invalid('No dates fall within this schedule. Adjust the dates or repeat option.');
   return { error: '', dates, rule, count: editing ? 0 : countThrough(rule, today) };
 }
 

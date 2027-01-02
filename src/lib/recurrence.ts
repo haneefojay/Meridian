@@ -1,4 +1,4 @@
-import type { Occurrence, RecurrenceRule, RecurrenceSeries } from '../types';
+import type { AppState, Occurrence, RecurrenceRule, RecurrenceSeries } from '../types';
 
 // YYYY-MM-DD always denotes the user's local calendar day. UTC setters here
 // operate on calendar fields only, so DST cannot move a date or skip a day.
@@ -62,7 +62,30 @@ export function isDue(series: RecurrenceSeries, today: string) {
   return series.status === 'active' && series.nextDueDate !== null && series.nextDueDate <= today;
 }
 
-// Count a backdated schedule without expanding years of tasks in the form.
+// Always index by the original date, even if a task was rescheduled or a
+// payment was posted in a different month.
+export function usedDates(state: AppState, kind: 'tasks' | 'payments') {
+  const used = new Map<string, Set<string>>();
+  function add(ref?: Occurrence) {
+    if (!ref) return;
+    const days = used.get(ref.seriesId) ?? new Set<string>();
+    days.add(ref.occurrenceDate);
+    used.set(ref.seriesId, days);
+  }
+  const collections = kind === 'tasks' ? [state.tasks, state.archivedTasks] : [state.transactions, state.pendingBills];
+  for (const rows of collections) for (const row of rows) add(row.occurrence);
+  state.recurrenceExclusions.forEach(add);
+  return used;
+}
+
+export function nextAvailableDate(series: RecurrenceSeries, used?: Set<string>, from?: string) {
+  let day = series.nextDueDate;
+  if (day && from && day < from) day = dueOnOrAfter(series.rule, from);
+  while (day && used?.has(day)) day = dueAfter(series.rule, day);
+  return day;
+}
+
+// Count a backdated schedule without expanding years of entries in the form.
 export function countThrough(rule: RecurrenceRule, through: string) {
   const first = dueOnOrAfter(rule, rule.startDate);
   const end = rule.endDate && rule.endDate < through ? rule.endDate : through;

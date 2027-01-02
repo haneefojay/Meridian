@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AppSettings, AppState, RouteId, TaskStatus, ThemePref, ToastItem } from './types';
 import { formatShortDate, toDateKey, uid } from './lib/dates';
 import { TaskSeriesDialog } from './components/TaskSeriesDialog';
+import { addPayment } from './lib/payments';
 import { startTaskSeries } from './lib/taskRecurrence';
 import { removeRecord, restoreRecord } from './lib/recurrenceActions';
 import { applyTheme } from './lib/storage';
 import type { WorkspaceStore } from './lib/workspaceStore';
 import {
-  addTransaction, adjustManualGoalProgress, archiveCompletedTasks, recordFocusSession,
+  adjustManualGoalProgress, archiveCompletedTasks, recordFocusSession,
   restoreTasks, setTaskStatus, toggleHabitDay, updateTask,
 } from './lib/actions';
 import { audioEngine, type AmbientMode } from './lib/audio';
@@ -115,7 +116,7 @@ export default function App({ state, store, saveStatus }: {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (replacing || schedule) return;
+      if (replacing || schedule || (e.target instanceof Element && e.target.closest('dialog[open]'))) return;
       const tag = (document.activeElement?.tagName || '').toLowerCase();
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement as HTMLElement | null)?.isContentEditable;
 
@@ -441,7 +442,11 @@ export default function App({ state, store, saveStatus }: {
         {route === 'finance' && (
           <FinanceView
             state={state}
-            onOpenNewTx={() => setQcState({ open: true, tab: 'expense', status: 'todo' })}
+            onOpenNewTx={recurring => setQcState({ open: true, tab: 'expense', status: 'todo', recurring })}
+            onUpdate={(action, message, undo) => {
+              setState(action);
+              pushToast(message, { onUndo: undo ? () => setState(undo) : undefined });
+            }}
             onDeleteTx={(id) => {
               const target = state.transactions.find((t) => t.id === id);
               if (!target) return;
@@ -509,6 +514,7 @@ export default function App({ state, store, saveStatus }: {
 
       {qcState.open && (
         <QuickCaptureModal
+          currency={state.settings.currency}
           initialTab={qcState.tab}
           defaultStatus={qcState.status}
           recurring={qcState.recurring}
@@ -543,9 +549,10 @@ export default function App({ state, store, saveStatus }: {
             setActiveNoteId(id);
             pushToast('Note added');
           }}
-          onAddTx={(d) => {
-            setState(prev => addTransaction(prev, { id: uid('tx'), ...d }));
-            pushToast(d.type === 'income' ? 'Income recorded' : 'Expense recorded');
+          onAddTx={(entry, repeat) => {
+            const id = uid(repeat ? 'series' : 'tx');
+            setState(prev => addPayment(prev, id, entry, repeat, Date.now()));
+            pushToast(repeat ? 'Schedule added to Finance' : entry.type === 'income' ? 'Income recorded' : 'Expense recorded');
           }}
         />
       )}

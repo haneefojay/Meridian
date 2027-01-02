@@ -135,12 +135,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
               </div>
               <div>
-                <label className="label">Currency</label>
-                <select className="select" value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode)}>
+                <label className="label" htmlFor="workspace-currency">Currency</label>
+                <select id="workspace-currency" className="select" value={currency} onChange={(e) => setCurrency(e.target.value as CurrencyCode)}>
                   {Object.entries(CURRENCIES).map(([code, cfg]) => (
                     <option key={code} value={code}>{cfg.label}</option>
                   ))}
                 </select>
+                {currency !== state.settings.currency && <div className="schedule-hint" role="status">
+                  This changes the currency label for all entries and schedules. Amounts stay the same.
+                </div>}
               </div>
             </div>
 

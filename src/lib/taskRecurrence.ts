@@ -1,8 +1,9 @@
 import type { AppState, RecurrenceRule, RecurrenceSeries, Task, TaskSchedule } from '../types';
 import { toDateKey } from './dates';
-import { dueAfter, occurrenceFor } from './recurrence';
+import { dueAfter, occurrenceFor, usedDates } from './recurrence';
 import { createSeries, reviseSeries, setSeriesStatus, skipScheduledDate } from './recurrenceActions';
 
+export { nextAvailableDate as nextTaskDate } from './recurrence';
 export type TaskSeries = Extract<RecurrenceSeries, { kind: 'task' }>;
 export type TaskTemplate = TaskSchedule['template'];
 
@@ -29,26 +30,8 @@ export function startTaskSeries(state: AppState, id: string, rule: RecurrenceRul
   return { ...state, tasks, recurrenceSeries: [series, ...state.recurrenceSeries] };
 }
 
-// Scheduled identity is independent of the editable due date. A skipped
-// upcoming date can still be at the cursor until the next catch-up.
 export function taskScheduleDates(state: AppState) {
-  const used = new Map<string, Set<string>>();
-  function add(ref: Task['occurrence']) {
-    if (!ref) return;
-    const days = used.get(ref.seriesId) ?? new Set<string>();
-    days.add(ref.occurrenceDate);
-    used.set(ref.seriesId, days);
-  }
-  for (const t of state.tasks) add(t.occurrence);
-  for (const t of state.archivedTasks) add(t.occurrence);
-  state.recurrenceExclusions.forEach(add);
-  return used;
-}
-
-export function nextTaskDate(series: TaskSeries, used?: Set<string>) {
-  let day = series.nextDueDate;
-  while (day && used?.has(day)) day = dueAfter(series.rule, day);
-  return day;
+  return usedDates(state, 'tasks');
 }
 
 export type ScheduleChange =

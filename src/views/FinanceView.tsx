@@ -1,13 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Plus, Search, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Repeat2, Search, Trash2, X } from 'lucide-react';
 import type { AppState } from '../types';
 import { EXPENSE_CATEGORIES, downloadFile, formatMoney, formatMonthLabel, formatShortDate, shiftMonthKey, toMonthKey } from '../lib/dates';
+import { sumAmounts } from '../lib/money';
+import { transactionsCsv } from '../lib/payments';
+import { PaymentDialog, type PaymentTarget, type PaymentUpdate } from '../components/PaymentDialog';
+import { RecurringPayments } from '../components/RecurringPayments';
 import { getMonthFinance } from '../lib/metrics';
 import { CashflowChart, DonutChart } from '../components/Charts';
 
 interface FinanceViewProps {
   state: AppState;
-  onOpenNewTx: () => void;
+  onOpenNewTx: (recurring?: boolean) => void;
+  onUpdate: PaymentUpdate;
   onDeleteTx: (id: string) => void;
   onUpdateBudget: (category: string, limit: number) => void;
 }
@@ -15,18 +20,20 @@ interface FinanceViewProps {
 export const FinanceView: React.FC<FinanceViewProps> = ({
   state,
   onOpenNewTx,
+  onUpdate,
   onDeleteTx,
   onUpdateBudget,
 }) => {
   const [monthKey, setMonthKey] = useState(toMonthKey());
-  const [tab, setTab] = useState<'overview' | 'ledger'>('overview');
+  const [tab, setTab] = useState<'overview' | 'ledger' | 'recurring'>('overview');
+  const [target, setTarget] = useState<PaymentTarget | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | 'income' | 'expense'>('all');
   const [search, setSearch] = useState('');
   const [editingCat, setEditingCat] = useState<string | null>(null);
   const [budgetVal, setBudgetVal] = useState('');
 
   const summary = useMemo(() => getMonthFinance(state, monthKey), [state, monthKey]);
-  const totalBudget = Object.values(state.budgets).reduce((a, v) => a + (Number(v) || 0), 0);
+  const totalBudget = sumAmounts(Object.values(state.budgets));
 
   const ledger = useMemo(() => {
     let list = state.transactions.filter((t) => t.date && t.date.startsWith(monthKey));
@@ -39,11 +46,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   }, [state.transactions, monthKey, typeFilter, search]);
 
   const exportCsv = () => {
-    const rows = [['Date', 'Type', 'Category', 'Description', 'Amount']];
-    state.transactions
-      .filter((t) => t.date.startsWith(monthKey))
-      .forEach((t) => rows.push([t.date, t.type, t.category, `"${(t.description || '').replace(/"/g, '""')}"`, String(t.amount)]));
-    downloadFile(`meridian-finance-${monthKey}.csv`, rows.map((r) => r.join(',')).join('\n'), 'text/csv');
+    downloadFile(`meridian-finance-${monthKey}.csv`, transactionsCsv(state, monthKey), 'text/csv');
   };
 
   return (
@@ -51,9 +54,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
       <div className="section-header" style={{ marginBottom: 0 }}>
         <div>
           <h1 className="page-title">Finance</h1>
-          <p className="page-sub">{formatMonthLabel(monthKey)} overview</p>
+          <p className="page-sub">{tab === 'recurring' ? 'Recurring bills and income' : formatMonthLabel(monthKey) + ' overview'}</p>
         </div>
-        <div className="row-wrap">
+        {tab !== 'recurring' && <div className="row-wrap">
           <div className="segmented" style={{ padding: 2 }}>
             <button type="button" className="btn-icon" style={{ width: 30, height: 30 }} onClick={() => setMonthKey((m) => shiftMonthKey(m, -1))} aria-label="Previous month">
               <ChevronLeft size={16} />
@@ -68,14 +71,14 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv}>
             <Download size={14} /> CSV
           </button>
-          <button type="button" className="btn btn-primary" onClick={onOpenNewTx}>
+          <button type="button" className="btn btn-primary" onClick={() => onOpenNewTx()}>
             <Plus size={15} /> Add Entry
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* KPI Strip */}
-      <div className="grid-kpi">
+      {tab !== 'recurring' && <div className="grid-kpi">
         <div className="kpi-card">
           <div className="kpi-label">Income</div>
           <div className="kpi-value truncate" style={{ color: 'var(--success)', fontSize: 'clamp(16px, 4.6vw, 22px)' }}>
@@ -100,18 +103,22 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             {totalBudget > 0 ? Math.round((summary.expense / totalBudget) * 100) : 0}%
           </div>
         </div>
+      </div>}
+
+      <div className="segmented finance-tabs" role="group" aria-label="Finance view">
+        {([['overview', 'Charts & Budgets'], ['ledger', `Transactions (${summary.count})`], ['recurring', 'Recurring']] as const)
+          .map(([key, label]) => <button type="button" key={key} className={`seg-btn ${tab === key ? 'active' : ''}`}
+            aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
       </div>
 
-      <div className="segmented">
-        <button type="button" className={`seg-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>
-          Charts & Budgets
+      {tab !== 'recurring' && state.pendingBills.length > 0 && (
+        <button type="button" className="payment-impact row" onClick={() => setTab('recurring')}>
+          <Repeat2 size={16} /> {state.pendingBills.length} awaiting confirmation · Review
         </button>
-        <button type="button" className={`seg-btn ${tab === 'ledger' ? 'active' : ''}`} onClick={() => setTab('ledger')}>
-          Transactions ({summary.count})
-        </button>
-      </div>
-
-      {tab === 'overview' ? (
+      )}
+      {tab === 'recurring' ? (
+        <RecurringPayments state={state} onOpen={setTarget} onNew={() => onOpenNewTx(true)} onUpdate={onUpdate} />
+      ) : tab === 'overview' ? (
         <div className="stack-lg">
           <div className="grid-today-main">
             <section className="card card-pad">
@@ -201,19 +208,27 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
               <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--fg-muted)' }}>No transactions for this period.</div>
             ) : (
               ledger.map((t) => (
-                <div key={t.id} className="task-row row-between">
+                <div key={t.id} className="task-row row-between payment-row">
                   <div className="min-w-0">
                     <div className="truncate" style={{ fontSize: 14, fontWeight: 500 }}>{t.description || t.category}</div>
                     <div className="tabular" style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{t.category} · {formatShortDate(t.date)}</div>
+                    {t.occurrence && <button type="button" className="repeat-mark" onClick={() => setTarget({ type: 'series', id: t.occurrence!.seriesId })}>
+                      <Repeat2 size={13} /> Scheduled {t.occurrence.occurrenceDate}
+                    </button>}
                   </div>
-                  <div className="row" style={{ gap: 10, flexShrink: 0 }}>
+                  <div className="row" style={{ gap: 6 }}>
                     <span
                       className="tabular"
                       style={{ fontSize: 14, fontWeight: 600, color: t.type === 'income' ? 'var(--success)' : 'var(--fg)' }}
                     >
                       {t.type === 'income' ? '+' : '-'}{formatMoney(t.amount, state.settings.currency)}
                     </span>
-                    <button type="button" className="btn-icon" onClick={() => onDeleteTx(t.id)} title="Delete">
+                    <button type="button" className="btn-icon" onClick={() => setTarget({ type: 'transaction', id: t.id })}
+                      aria-label={'Edit ' + (t.description || t.category)} title="Edit this entry">
+                      <Pencil size={14} />
+                    </button>
+                    <button type="button" className="btn-icon" onClick={() => onDeleteTx(t.id)}
+                      aria-label={'Delete ' + (t.description || t.category)} title="Delete this entry">
                       <Trash2 size={14} />
                     </button>
                   </div>
@@ -223,6 +238,8 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </div>
         </div>
       )}
+
+      {target && <PaymentDialog state={state} target={target} onClose={() => setTarget(null)} onUpdate={onUpdate} />}
 
       {editingCat && (
         <div className="backdrop" onClick={(e) => e.target === e.currentTarget && setEditingCat(null)}>

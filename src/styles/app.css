@@ -1722,14 +1722,14 @@ a {
 .schedule-hint, .schedule-error { font-size: 13px; line-height: 1.55; color: var(--fg-secondary); }
 .schedule-error { color: var(--danger); }
 .repeat-mark { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px; }
-.task-series-dialog {
+.series-dialog {
   padding: 0;
   color: var(--fg);
   overflow-wrap: anywhere;
   max-width: min(470px, 100vw - 32px);
   overscroll-behavior: contain;
 }
-.task-series-dialog::backdrop { background: rgb(10 11 13 / 48%); backdrop-filter: blur(6px); }
+.series-dialog::backdrop { background: rgb(10 11 13 / 48%); backdrop-filter: blur(6px); }
 .schedule-dates { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 6px; }
 .schedule-dates time {
   padding: 4px 6px;
@@ -1738,18 +1738,48 @@ a {
   border-radius: var(--radius-xs);
   font-size: 12px;
 }
-.task-series-dialog input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px; }
-.task-series-dialog h3 { margin: 0; font-size: 16px; }
-.task-series-dialog .btn, .schedule-actions .btn, .schedule-row .btn { min-height: 40px; white-space: normal; }
+.series-dialog input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px; }
+.series-dialog h3 { margin: 0; font-size: 16px; }
+.series-dialog .btn, .schedule-actions .btn, .schedule-row .btn { min-height: 40px; white-space: normal; }
 .schedule-fields .input, .schedule-fields .select { min-height: 42px; }
 .task-inspector .modal-header { padding-top: calc(env(safe-area-inset-top) + 14px); flex-wrap: wrap; gap: 6px; }
 .task-inspector { padding-bottom: env(safe-area-inset-bottom); }
 .task-inspector .stack-lg > * { flex-shrink: 0; }
-.task-series-dialog .btn:disabled, .schedule-actions .btn:disabled, .schedule-fields ~ .btn:disabled { opacity: .55; cursor: not-allowed; }
+.series-dialog .btn:disabled, .schedule-actions .btn:disabled, .schedule-fields ~ .btn:disabled { opacity: .55; cursor: not-allowed; }
 @media (max-width: 479px) {
   .task-modes { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .task-modes .seg-btn { flex-direction: column; gap: 3px; padding: 6px 0; }
-  .task-modes .seg-btn, .task-series-dialog .btn, .schedule-actions .btn, .schedule-row .btn { min-height: 44px; }
-  .schedule-fields :is(input, select), .task-series-dialog :is(input, select, textarea) { font-size: 16px; }
+  .task-modes .seg-btn, .series-dialog .btn, .schedule-actions .btn, .schedule-row .btn { min-height: 44px; }
+  .schedule-fields :is(input, select), .series-dialog :is(input, select, textarea) { font-size: 16px; }
   .task-inspector .modal-header > .row:last-child { margin-left: auto; }
+}
+
+/* Finance schedules */
+.finance-tabs .seg-btn, .payment-form .seg-btn {
+  justify-content: center;
+  flex: 1;
+  white-space: normal;
+  min-height: 38px;
+}
+.payment-form .btn, .recurring-payments .btn { min-height: 42px; }
+.payment-form .btn:disabled { cursor: not-allowed; opacity: .55; }
+.payment-impact {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.recurring-payments .schedule-row + .schedule-row { border-top: 1px solid var(--border-subtle); }
+.payment-row { flex-wrap: wrap; overflow-wrap: anywhere; }
+.payment-row > .min-w-0 { flex: 1 1 170px; }
+.payment-row > .row { margin-left: auto; }
+.payment-row .repeat-mark { min-height: 30px; }
+@media (max-width: 479px) {
+  .payment-form :is(input, select) { font-size: 16px; }
+  .finance-tabs .seg-btn { padding: 5px 2px; min-height: 44px; font-size: 11.5px; }
+  .payment-row .btn-icon, .recurring-payments .btn, .payment-form .btn { min-height: 44px; }
 }

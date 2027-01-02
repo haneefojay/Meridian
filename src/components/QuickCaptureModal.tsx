@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { RecurrenceEditor } from './RecurrenceEditor';
 import { confirmBackfill, schedulePreview, type ScheduleDraft } from '../lib/schedulePreview';
-import type { RecurrenceRule, TaskPriority, TaskStatus } from '../types';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, toDateKey } from '../lib/dates';
+import { PaymentForm } from './PaymentForm';
+import type { PaymentEntry, RepeatPayment } from '../lib/payments';
+import type { CurrencyCode, RecurrenceRule, TaskPriority, TaskStatus } from '../types';
+import { toDateKey } from '../lib/dates';
 
 interface QuickCaptureProps {
   initialTab?: 'task' | 'note' | 'expense';
@@ -12,7 +14,8 @@ interface QuickCaptureProps {
   onClose: () => void;
   onAddTask: (data: { title: string; priority: TaskPriority; dueDate: string; tag: string; status: TaskStatus }, rule?: RecurrenceRule) => void;
   onAddNote: (data: { title: string; tag: string; content: string }) => void;
-  onAddTx: (data: { type: 'income' | 'expense'; amount: number; category: string; date: string; description: string }) => void;
+  currency: CurrencyCode;
+  onAddTx: (data: PaymentEntry, repeat?: RepeatPayment) => void;
 }
 
 export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
@@ -23,6 +26,7 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
   onAddTask,
   onAddNote,
   onAddTx,
+  currency,
 }) => {
   const [tab, setTab] = useState<'task' | 'note' | 'expense'>(initialTab);
   const today = toDateKey();
@@ -31,7 +35,7 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
   const [tTitle, setTTitle] = useState('');
   const [tPriority, setTPriority] = useState<TaskPriority>('medium');
   const [schedule, setSchedule] = useState<ScheduleDraft>({
-    startDate: today, frequency: recurring ? 'daily' : '', endDate: '',
+    startDate: today, frequency: recurring && initialTab === 'task' ? 'daily' : '', endDate: '',
   });
   const preview = schedulePreview(schedule);
   const [tTag, setTTag] = useState('Personal');
@@ -40,13 +44,6 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
   const [nTitle, setNTitle] = useState('');
   const [nTag, setNTag] = useState('Personal');
   const [nContent, setNContent] = useState('');
-
-  // Tx state
-  const [txType, setTxType] = useState<'expense' | 'income'>('expense');
-  const [txAmount, setTxAmount] = useState('');
-  const [txCategory, setTxCategory] = useState('Food');
-  const [txDate, setTxDate] = useState(today);
-  const [txDesc, setTxDesc] = useState('');
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,10 +57,6 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
     } else if (tab === 'note') {
       if (!nTitle.trim()) return;
       onAddNote({ title: nTitle.trim(), tag: nTag, content: nContent });
-    } else {
-      const amt = Number(txAmount);
-      if (!txDate || !Number.isFinite(amt) || amt <= 0) return;
-      onAddTx({ type: txType, amount: amt, category: txCategory, date: txDate, description: txDesc.trim() });
     }
     onClose();
   };
@@ -93,7 +86,7 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
             ))}
           </div>
 
-          <form onSubmit={handleSubmit} className="stack-md">
+          {tab !== 'expense' && <form onSubmit={handleSubmit} className="stack-md">
             {tab === 'task' && (
               <>
                 <div>
@@ -171,70 +164,9 @@ export const QuickCaptureModal: React.FC<QuickCaptureProps> = ({
               </>
             )}
 
-            {tab === 'expense' && (
-              <>
-                <div className="segmented" style={{ width: '100%' }}>
-                  <button
-                    type="button"
-                    className={`seg-btn ${txType === 'expense' ? 'active' : ''}`}
-                    style={{ flex: 1, justifyContent: 'center' }}
-                    onClick={() => {
-                      setTxType('expense');
-                      setTxCategory('Food');
-                    }}
-                  >
-                    Expense
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn ${txType === 'income' ? 'active' : ''}`}
-                    style={{ flex: 1, justifyContent: 'center' }}
-                    onClick={() => {
-                      setTxType('income');
-                      setTxCategory('Salary');
-                    }}
-                  >
-                    Income
-                  </button>
-                </div>
-                <div className="grid-2" style={{ gap: 10 }}>
-                  <div>
-                    <label className="label">Amount</label>
-                    <input
-                      autoFocus
-                      className="input tabular"
-                      type="number"
-                      step="any"
-                      min="0.01"
-                      placeholder="0"
-                      value={txAmount}
-                      onChange={(e) => setTxAmount(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="label">Date</label>
-                    <input className="input" type="date" required value={txDate} onChange={(e) => setTxDate(e.target.value)} />
-                  </div>
-                </div>
-                <div>
-                  <label className="label">Category</label>
-                  <select className="select" value={txCategory} onChange={(e) => setTxCategory(e.target.value)}>
-                    {(txType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES.map((c) => c.id)).map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="label">Note (optional)</label>
-                  <input className="input" placeholder="e.g. Lunch, Freelance milestone" value={txDesc} onChange={(e) => setTxDesc(e.target.value)} />
-                </div>
-                <button type="submit" className="btn btn-primary" style={{ width: '100%', padding: '11px' }}>
-                  Record {txType === 'income' ? 'Income' : 'Expense'}
-                </button>
-              </>
-            )}
-          </form>
+          </form>}
+          <PaymentForm active={tab === 'expense'} currency={currency} recurring={recurring && initialTab === 'expense'}
+            onSave={(entry, repeat) => { onAddTx(entry, repeat); onClose(); }} />
         </div>
       </div>
     </div>

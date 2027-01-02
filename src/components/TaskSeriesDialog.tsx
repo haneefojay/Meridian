@@ -68,7 +68,7 @@ export function TaskSeriesDialog({ target, state, onClose, onSave }: {
     apply({ type: 'edit', rule, template, includeTaskId: mode === 'both' ? task?.id : undefined }, 'Schedule updated');
   }
 
-  return <dialog className="modal-panel task-series-dialog" ref={dialog} aria-labelledby="schedule-heading"
+  return <dialog className="modal-panel series-dialog" ref={dialog} aria-labelledby="schedule-heading"
     onCancel={onClose} onClick={e => {
       if (e.target !== e.currentTarget) return;
       const rect = e.currentTarget.getBoundingClientRect();

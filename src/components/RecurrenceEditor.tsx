@@ -3,12 +3,13 @@ import { frequencies, type ScheduleDraft, type schedulePreview } from '../lib/sc
 
 const calendarLabel = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-export function RecurrenceEditor({ draft, onChange, preview, optional = false, converting = false }: {
+export function RecurrenceEditor({ draft, onChange, preview, optional = false, converting = false, money = false }: {
   draft: ScheduleDraft;
   onChange: (value: ScheduleDraft) => void;
   preview: ReturnType<typeof schedulePreview>;
   optional?: boolean;
   converting?: boolean;
+  money?: boolean;
 }) {
   const id = useId();
   return <div className="stack-sm schedule-fields">
@@ -22,9 +23,9 @@ export function RecurrenceEditor({ draft, onChange, preview, optional = false, c
         </select>
       </div>
       <div>
-        <label className="label" htmlFor={id + '-start'}>{draft.frequency ? 'Start date' : 'Due date'}</label>
+        <label className="label" htmlFor={id + '-start'}>{draft.frequency ? 'Start date' : money ? 'Date' : 'Due date'}</label>
         <input className="input" type="date" id={id + '-start'} value={draft.startDate}
-          max="9999-12-31" required={!!draft.frequency} onChange={e => onChange({ ...draft, startDate: e.target.value })} />
+          max="9999-12-31" required={money || !!draft.frequency} onChange={e => onChange({ ...draft, startDate: e.target.value })} />
       </div>
     </div>
     {draft.frequency && <>
@@ -40,7 +41,7 @@ export function RecurrenceEditor({ draft, onChange, preview, optional = false, c
             {preview.dates.map(day => <time key={day} dateTime={day}>{calendarLabel.format(new Date(day))}</time>)}
           </div>
           {converting && <div>This task keeps its progress and becomes due on the first date shown.</div>}
-          {preview.count > 1 && <div>{preview.count} scheduled tasks through today.</div>}
+          {!money && preview.count > 1 && <div>{preview.count} scheduled tasks through today.</div>}
           {draft.frequency === 'monthly' && Number(draft.startDate.slice(-2)) > 28 &&
             <div>Shorter months use their last day.</div>}
         </div>}
